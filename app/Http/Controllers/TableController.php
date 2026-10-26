@@ -165,25 +165,36 @@ class TableController extends Controller
 
         $paxCount = (int) $request->input('pax');
 
-        $table->update([
+        $tableUpdateData = [
             'status'         => 'occupied',
             'pax'            => $paxCount,
-            'initial_pax'    => $paxCount,
-            'additional_pax' => 0,
             'seated_time'    => now(),
             'updated_by'     => Auth::check() ? Auth::user()->name : 'System',
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('tables', 'initial_pax')) {
+            $tableUpdateData['initial_pax'] = $paxCount;
+            $tableUpdateData['additional_pax'] = 0;
+        }
+        $table->update($tableUpdateData);
 
-        VisitorLog::create([
+        $logData = [
             'outlet_id'     => $table->outlet_id,
             'table_id'      => $table->id,
-            'table_number'  => $table->table_number ?: null,
             'customer_name' => 'Guest',
             'phone'         => '-',
             'pax'           => $paxCount,
             'started_at'    => now(),
             'created_by'    => Auth::check() ? Auth::user()->name : 'System',
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('visitor_logs', 'table_number')) {
+            $logData['table_number'] = $table->table_number ?: null;
+        }
+
+        try {
+            VisitorLog::create($logData);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Failed to create VisitorLog: ' . $e->getMessage());
+        }
 
         return redirect()->back();
     }
@@ -399,16 +410,24 @@ class TableController extends Controller
 
         $waitlist->update(['status' => 'seated']);
 
-        VisitorLog::create([
+        $waitlistLogData = [
             'outlet_id'     => $table->outlet_id,
             'table_id'      => $table->id,
-            'table_number'  => $table->table_number ?: null,
             'customer_name' => $waitlist->customer_name,
             'phone'         => $waitlist->phone,
             'pax'           => $paxCount,
             'started_at'    => now(),
             'created_by'    => $waitlist->created_by,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('visitor_logs', 'table_number')) {
+            $waitlistLogData['table_number'] = $table->table_number ?: null;
+        }
+
+        try {
+            VisitorLog::create($waitlistLogData);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Failed to create waitlist VisitorLog: ' . $e->getMessage());
+        }
 
         return redirect()->back();
     }
@@ -708,14 +727,22 @@ class TableController extends Controller
             'updated_by'  => Auth::check() ? Auth::user()->name : 'System',
         ]);
 
-        VisitorLog::create([
+        $seatLogData = [
             'outlet_id'     => $table->outlet_id,
             'table_id'      => $table->id,
-            'table_number'  => $table->table_number ?: null,
             'customer_name' => $request->input('customer_name', 'Guest'),
             'pax'           => $pax,
             'started_at'    => now(),
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('visitor_logs', 'table_number')) {
+            $seatLogData['table_number'] = $table->table_number ?: null;
+        }
+
+        try {
+            VisitorLog::create($seatLogData);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Failed to create VisitorLog in seatTable: ' . $e->getMessage());
+        }
 
         return redirect()->back();
     }

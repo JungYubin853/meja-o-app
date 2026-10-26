@@ -74,7 +74,34 @@ Route::middleware(['auth'])->group(function () {
     // Tutorial
     Route::get('/tutorial', function () {
         if (Auth::check() && !Auth::user()->hasPermission('nav_tutorial')) abort(403);
-        return view('tutorial');
+
+        // Clean 8x8 Practice Grid with a single 2x2 Table in the center (grid_x: 4, grid_y: 4)
+        $gridWidth  = 8;
+        $gridHeight = 8;
+        $gridSections = [];
+
+        $placedTables = collect([
+            (object) [
+                'id' => 1,
+                'table_number' => '01',
+                'capacity' => 4,
+                'status' => 'available',
+                'shape' => 'square',
+                'grid_x' => 4,
+                'grid_y' => 4,
+                'width' => 2,
+                'height' => 2,
+                'seated_time' => null,
+                'pax' => null,
+            ],
+        ]);
+
+        return view('tutorial', compact(
+            'gridWidth',
+            'gridHeight',
+            'gridSections',
+            'placedTables'
+        ));
     });
 
     // Calendar

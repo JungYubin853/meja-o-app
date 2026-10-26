@@ -492,7 +492,7 @@
                                                         <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
                                                             {{ __('Pending') }}
                                                         </span>
-                                                    @elseif ($u->status === 'approved')
+                                                    @elseif ($u->status === 'approved' || empty($u->status))
                                                         <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                                                             {{ __('Approved') }}
                                                         </span>

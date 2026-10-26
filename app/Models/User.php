@@ -64,7 +64,7 @@ class User extends Authenticatable
 
     public function isApproved()
     {
-        return $this->status === 'approved' || $this->isSuperAdmin();
+        return $this->status === 'approved' || empty($this->status) || $this->isSuperAdmin();
     }
 
     public function isRejected()

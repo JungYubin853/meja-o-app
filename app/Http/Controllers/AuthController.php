@@ -91,17 +91,26 @@ class AuthController extends Controller
         $dummyStaff = new User(['role' => 'staff']);
         $defaultPermissions = $dummyStaff->getDefaultPermissions();
 
-        User::create([
-            'name'     => $validated['name'],
-            'email'    => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'viewable_password' => \Illuminate\Support\Facades\Crypt::encryptString($validated['password']),
-            'outlet_id'=> $validated['outlet_id'],
-            'role'     => 'staff', // Fixed as staff on registration
-            'status'   => 'pending', // Requires approval
-            'is_self_registered' => true,
+        $userData = [
+            'name'        => $validated['name'],
+            'email'       => $validated['email'],
+            'password'    => Hash::make($validated['password']),
+            'outlet_id'   => $validated['outlet_id'],
+            'role'        => 'staff', // Fixed as staff on registration
             'permissions' => $defaultPermissions,
-        ]);
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'viewable_password')) {
+            $userData['viewable_password'] = \Illuminate\Support\Facades\Crypt::encryptString($validated['password']);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
+            $userData['status'] = 'pending'; // Requires approval
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_self_registered')) {
+            $userData['is_self_registered'] = true;
+        }
+
+        User::create($userData);
 
         return redirect()->route('login')->with('status', 'Registration successful! Please sign in with your credentials to access your account waiting room.');
     }
@@ -190,10 +199,10 @@ class AuthController extends Controller
 
         $resetRequests = collect();
         $pendingCount = 0;
+        $direction = $request->query('direction', 'desc') === 'asc' ? 'asc' : 'desc';
 
         if ($user->hasPermission('prof_password_requests')) {
             $filterStatus = $request->query('req_status', 'all');
-            $direction = $request->query('direction', 'desc') === 'asc' ? 'asc' : 'desc';
 
             if ($user->isSuperAdmin()) {
                 $baseQuery = \App\Models\PasswordResetRequest::with(['user', 'outlet']);
@@ -383,12 +392,20 @@ class AuthController extends Controller
 
         // Status filter: all, approved, rejected, pending
         $status = $request->get('status', 'all');
-        if ($status && $status !== 'all') {
-            $query->where('status', $status);
+        if ($status && $status !== 'all' && \Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
+            if ($status === 'approved') {
+                $query->where(function ($q) {
+                    $q->where('status', 'approved')
+                      ->orWhereNull('status')
+                      ->orWhere('status', '');
+                });
+            } else {
+                $query->where('status', $status);
+            }
         }
 
         // Source filter: 'self' or 'admin'
-        if ($request->filled('source')) {
+        if ($request->filled('source') && \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_self_registered')) {
             if ($request->source === 'self') {
                 $query->where('is_self_registered', true);
             } elseif ($request->source === 'admin') {
@@ -413,11 +430,14 @@ class AuthController extends Controller
         }
 
         // Pending count for the badge/tabs
-        $pendingCountQuery = User::where('role', '!=', 'super_admin')->where('status', 'pending');
-        if (!$user->isSuperAdmin()) {
-            $pendingCountQuery->where('outlet_id', $user->outlet_id);
+        $pendingCount = 0;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
+            $pendingCountQuery = User::where('role', '!=', 'super_admin')->where('status', 'pending');
+            if (!$user->isSuperAdmin()) {
+                $pendingCountQuery->where('outlet_id', $user->outlet_id);
+            }
+            $pendingCount = $pendingCountQuery->count();
         }
-        $pendingCount = $pendingCountQuery->count();
 
         $direction = $request->query('direction', 'desc') === 'asc' ? 'asc' : 'desc';
         $allUsers = $query->orderBy('created_at', $direction)->get();
@@ -448,17 +468,26 @@ class AuthController extends Controller
         $dummyUser = new User(['role' => $validated['role']]);
         $defaultPermissions = $dummyUser->getDefaultPermissions();
 
-        User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-            'viewable_password' => \Illuminate\Support\Facades\Crypt::encryptString($validated['password']),
-            'role' => $validated['role'],
-            'outlet_id' => $user->isSuperAdmin() ? ($validated['role'] === 'super_admin' ? null : ($validated['outlet_id'] ?? null)) : $user->outlet_id,
+        $newUserData = [
+            'name'        => $validated['name'],
+            'email'       => $validated['email'],
+            'password'    => Hash::make($validated['password']),
+            'role'        => $validated['role'],
+            'outlet_id'   => $user->isSuperAdmin() ? ($validated['role'] === 'super_admin' ? null : ($validated['outlet_id'] ?? null)) : $user->outlet_id,
             'permissions' => $validated['role'] === 'super_admin' ? null : $defaultPermissions,
-            'status' => 'approved',
-            'is_self_registered' => false,
-        ]);
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'viewable_password')) {
+            $newUserData['viewable_password'] = \Illuminate\Support\Facades\Crypt::encryptString($validated['password']);
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
+            $newUserData['status'] = 'approved';
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_self_registered')) {
+            $newUserData['is_self_registered'] = false;
+        }
+
+        User::create($newUserData);
 
         return back()->with('success', 'User account created successfully.');
     }
@@ -504,12 +533,12 @@ class AuthController extends Controller
 
         // Status filter (default to 'pending')
         $status = $request->get('status', 'pending');
-        if ($status !== 'all') {
+        if ($status !== 'all' && \Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
             $query->where('status', $status);
         }
 
         // Source filter: 'self' (Self-Registered), 'admin' (Admin-Created), or 'all'
-        if ($request->filled('source')) {
+        if ($request->filled('source') && \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_self_registered')) {
             if ($request->source === 'self') {
                 $query->where('is_self_registered', true);
             } elseif ($request->source === 'admin') {
@@ -539,12 +568,15 @@ class AuthController extends Controller
         $users = $query->latest()->paginate($perPage)->withQueryString();
 
         // Pending count for badge/tabs
-        $pendingCountQuery = User::where('role', '!=', 'super_admin')
-            ->where('status', 'pending');
-        if (!$user->isSuperAdmin()) {
-            $pendingCountQuery->where('outlet_id', $user->outlet_id);
+        $pendingCount = 0;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'status')) {
+            $pendingCountQuery = User::where('role', '!=', 'super_admin')
+                ->where('status', 'pending');
+            if (!$user->isSuperAdmin()) {
+                $pendingCountQuery->where('outlet_id', $user->outlet_id);
+            }
+            $pendingCount = $pendingCountQuery->count();
         }
-        $pendingCount = $pendingCountQuery->count();
 
         $outlets = \App\Models\Outlet::all();
 

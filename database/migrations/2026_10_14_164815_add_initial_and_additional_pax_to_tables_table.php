@@ -12,8 +12,12 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('tables', function (Blueprint $table) {
-            $table->integer('initial_pax')->nullable()->after('capacity');
-            $table->integer('additional_pax')->default(0)->after('initial_pax');
+            if (!Schema::hasColumn('tables', 'initial_pax')) {
+                $table->integer('initial_pax')->nullable()->after('capacity');
+            }
+            if (!Schema::hasColumn('tables', 'additional_pax')) {
+                $table->integer('additional_pax')->default(0)->after('initial_pax');
+            }
         });
     }
 

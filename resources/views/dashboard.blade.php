@@ -250,8 +250,15 @@
                 let url = '/api/tables/status' + (queryParts.length ? '?' + queryParts.join('&') : '');
 
                 fetch(url)
-                    .then(res => res.json())
+                    .then(res => {
+                        if (res.status === 401 || res.status === 419) {
+                            window.location.reload();
+                            return null;
+                        }
+                        return res.json();
+                    })
                     .then(data => {
+                        if (!data) return;
                         data.forEach(item => {
                             if (this.liveTables[item.id]) {
                                 this.liveTables[item.id].status = item.status;
@@ -910,7 +917,14 @@
                         'Accept': 'application/json'
                     },
                     body: 'additional_pax=' + encodeURIComponent(add)
-                }).then(() => this.fetchLiveStatus());
+                }).then(res => {
+                    if (res && (res.status === 401 || res.status === 419)) {
+                        alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                        window.location.reload();
+                        return;
+                    }
+                    this.fetchLiveStatus();
+                });
             }
         }));
     });
@@ -1489,7 +1503,14 @@
                                     'X-CSRF-TOKEN': '{{ csrf_token() }}'
                                 },
                                 body: 'pax=' + encodeURIComponent(paxCount)
-                            }).then(() => fetchLiveStatus());
+                            }).then(res => {
+                                if (res && (res.status === 401 || res.status === 419)) {
+                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                                    window.location.reload();
+                                    return;
+                                }
+                                fetchLiveStatus();
+                            });
                         ">
                             @csrf
 
@@ -1628,7 +1649,14 @@
                                             'Content-Type': 'application/x-www-form-urlencoded',
                                             'X-CSRF-TOKEN': '{{ csrf_token() }}'
                                         }
-                                    }).then(() => fetchLiveStatus());
+                                    }).then(res => {
+                                if (res && (res.status === 401 || res.status === 419)) {
+                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                                    window.location.reload();
+                                    return;
+                                }
+                                fetchLiveStatus();
+                            });
                                 ">
                                     @csrf
                                     <button type="submit"
@@ -1657,7 +1685,14 @@
                                             'Content-Type': 'application/x-www-form-urlencoded',
                                             'X-CSRF-TOKEN': '{{ csrf_token() }}'
                                         }
-                                    }).then(() => fetchLiveStatus());
+                                    }).then(res => {
+                                if (res && (res.status === 401 || res.status === 419)) {
+                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                                    window.location.reload();
+                                    return;
+                                }
+                                fetchLiveStatus();
+                            });
                                 ">
                                     @csrf
                                     <button type="submit"
@@ -1665,7 +1700,7 @@
                                         <svg class="w-3.5 h-3.5 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
                                         </svg>
-                                        <span class="truncate">{{ __('Complete') }}</span>
+                                        <span class="truncate">{{ __('Checkout') }}</span>
                                     </button>
                                 </form>
                             </div>
