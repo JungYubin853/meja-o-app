@@ -514,6 +514,52 @@ class AuthController extends Controller
         return back()->with('success', 'User account deleted successfully.');
     }
 
+    public function switchOutlet(Request $request, $id)
+    {
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+        if (!$user || (!$user->hasPermission('nav_account_mgmt') && !$user->hasPermission('acc_user_list'))) {
+            abort(403, 'Unauthorized');
+        }
+
+        if (Auth::id() == $id) {
+            return back()->withErrors(['error' => __('You cannot switch your own outlet.')]);
+        }
+
+        $targetUser = User::findOrFail($id);
+
+        // Role & Outlet Hierarchy:
+        // Admin can only switch staff in their own outlet
+        if ($user->isAdmin()) {
+            if ($targetUser->role !== 'staff' || $targetUser->outlet_id !== $user->outlet_id) {
+                abort(403, __('Admins can only switch outlets for staff members in their own outlet.'));
+            }
+        } elseif ($user->isSuperAdmin()) {
+            // Super Admin can switch admin or staff
+            if ($targetUser->isSuperAdmin()) {
+                abort(403, __('Cannot change outlet for a Super Admin.'));
+            }
+        } else {
+            abort(403, __('You do not have permission to switch user outlets.'));
+        }
+
+        $request->validate([
+            'outlet_id' => 'required|exists:outlets,id',
+        ]);
+
+        $newOutlet = \App\Models\Outlet::findOrFail($request->outlet_id);
+        $oldOutletName = $targetUser->outlet ? $targetUser->outlet->name : __('Unassigned');
+
+        $targetUser->update([
+            'outlet_id' => $newOutlet->id,
+        ]);
+
+        return back()->with('success', __('User :name has been transferred to :outlet successfully.', [
+            'name' => $targetUser->name,
+            'outlet' => $newOutlet->name,
+        ]));
+    }
+
     public function showApproval(Request $request)
     {
         /** @var \App\Models\User $user */

@@ -150,7 +150,7 @@ class TableController extends Controller
         if ($request->has('floor_id') && $request->floor_id !== '') {
             $query->where('floor_id', $request->floor_id);
         }
-        return response()->json($query->get(['id', 'status', 'pax', 'initial_pax', 'additional_pax', 'table_number', 'capacity', 'seated_time']));
+        return response()->json($query->get(['id', 'status', 'pax', 'initial_pax', 'additional_pax', 'customer_profile', 'table_number', 'capacity', 'seated_time']));
     }
 
     public function seatCustomer(Request $request, $id)
@@ -158,18 +158,21 @@ class TableController extends Controller
         $table = Table::findOrFail($id);
 
         $request->validate([
-            'pax' => 'required|integer|min:1|max:' . $table->capacity,
+            'pax'              => 'required|integer|min:1|max:' . $table->capacity,
+            'customer_profile' => 'nullable|string|in:Pekerja,Mahasiswa,Siswa,Keluarga',
         ], [
             'pax.max' => 'The number of guests exceeds this table maximum capacity (' . $table->capacity . ' persons).'
         ]);
 
         $paxCount = (int) $request->input('pax');
+        $customerProfile = $request->input('customer_profile');
 
         $tableUpdateData = [
-            'status'         => 'occupied',
-            'pax'            => $paxCount,
-            'seated_time'    => now(),
-            'updated_by'     => Auth::check() ? Auth::user()->name : 'System',
+            'status'           => 'occupied',
+            'customer_profile' => $customerProfile,
+            'pax'              => $paxCount,
+            'seated_time'      => now(),
+            'updated_by'       => Auth::check() ? Auth::user()->name : 'System',
         ];
         if (\Illuminate\Support\Facades\Schema::hasColumn('tables', 'initial_pax')) {
             $tableUpdateData['initial_pax'] = $paxCount;
@@ -178,13 +181,14 @@ class TableController extends Controller
         $table->update($tableUpdateData);
 
         $logData = [
-            'outlet_id'     => $table->outlet_id,
-            'table_id'      => $table->id,
-            'customer_name' => 'Guest',
-            'phone'         => '-',
-            'pax'           => $paxCount,
-            'started_at'    => now(),
-            'created_by'    => Auth::check() ? Auth::user()->name : 'System',
+            'outlet_id'        => $table->outlet_id,
+            'table_id'         => $table->id,
+            'customer_name'    => 'Guest',
+            'customer_profile' => $customerProfile,
+            'phone'            => '-',
+            'pax'              => $paxCount,
+            'started_at'       => now(),
+            'created_by'       => Auth::check() ? Auth::user()->name : 'System',
         ];
         if (\Illuminate\Support\Facades\Schema::hasColumn('visitor_logs', 'table_number')) {
             $logData['table_number'] = $table->table_number ?: null;
@@ -196,7 +200,42 @@ class TableController extends Controller
             \Illuminate\Support\Facades\Log::error('Failed to create VisitorLog: ' . $e->getMessage());
         }
 
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'table'   => $table
+            ]);
+        }
+
         return redirect()->back();
+    }
+
+    public function updateTableProfile(Request $request, $id)
+    {
+        $table = Table::findOrFail($id);
+        $request->validate([
+            'customer_profile' => 'required|string|in:Pekerja,Mahasiswa,Siswa,Keluarga',
+        ]);
+
+        $profile = $request->input('customer_profile');
+        $table->update(['customer_profile' => $profile]);
+
+        $activeLog = VisitorLog::where('table_id', $table->id)
+            ->whereNull('ended_at')
+            ->latest('started_at')
+            ->first();
+        if ($activeLog) {
+            $activeLog->update(['customer_profile' => $profile]);
+        }
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success'          => true,
+                'customer_profile' => $profile
+            ]);
+        }
+
+        return redirect()->back()->with('success', __('Customer profile updated successfully.'));
     }
 
     public function storeWaitlist(Request $request)
@@ -228,7 +267,7 @@ class TableController extends Controller
         return redirect()->back()->with('success_waitlist', 'Successfully Added to Waitlist');
     }
 
-    public function finishMeal($id)
+    public function finishMeal(Request $request, $id)
     {
         $table = Table::findOrFail($id);
 
@@ -267,19 +306,28 @@ class TableController extends Controller
 
         // Updated to immediately reset back to available (Green)
         $table->update([
-            'status'         => 'available',
-            'seated_time'    => null,
-            'cleared_time'   => null,
-            'pax'            => null,
-            'initial_pax'    => null,
-            'additional_pax' => 0,
-            'updated_by'     => Auth::check() ? Auth::user()->name : 'System',
+            'status'           => 'available',
+            'customer_profile' => null,
+            'seated_time'      => null,
+            'cleared_time'     => null,
+            'pax'              => null,
+            'initial_pax'      => null,
+            'additional_pax'   => 0,
+            'updated_by'       => Auth::check() ? Auth::user()->name : 'System',
         ]);
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Table session finished successfully',
+                'table'   => $table,
+            ]);
+        }
 
         return redirect()->back();
     }
 
-    public function cancelSession($id)
+    public function cancelSession(Request $request, $id)
     {
         $table = Table::findOrFail($id);
 
@@ -311,14 +359,23 @@ class TableController extends Controller
 
         // Reset the table status back to green available
         $table->update([
-            'status'         => 'available',
-            'seated_time'    => null,
-            'cleared_time'   => null,
-            'pax'            => null,
-            'initial_pax'    => null,
-            'additional_pax' => 0,
-            'updated_by'     => Auth::check() ? Auth::user()->name : 'System',
+            'status'           => 'available',
+            'customer_profile' => null,
+            'seated_time'      => null,
+            'cleared_time'     => null,
+            'pax'              => null,
+            'initial_pax'      => null,
+            'additional_pax'   => 0,
+            'updated_by'       => Auth::check() ? Auth::user()->name : 'System',
         ]);
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Table session cancelled successfully',
+                'table'   => $table,
+            ]);
+        }
 
         return redirect()->back();
     }
@@ -526,6 +583,10 @@ class TableController extends Controller
 
     public function updateGridSize(Request $request)
     {
+        if ($request->input('outlet_id') === 'all' || !is_numeric($request->input('outlet_id'))) {
+            $request->merge(['outlet_id' => null]);
+        }
+
         $request->validate([
             'grid_width'        => 'required|integer|min:0|max:50',
             'grid_height'       => 'required|integer|min:0|max:50',
@@ -536,6 +597,10 @@ class TableController extends Controller
         ]);
 
         $outletId = $request->input('outlet_id') ?: (Auth::check() ? Auth::user()->outlet_id : null);
+        if (!$outletId && Auth::check() && Auth::user()->isSuperAdmin()) {
+            $firstOutlet = \App\Models\Outlet::first();
+            $outletId = $firstOutlet ? $firstOutlet->id : null;
+        }
         $floorId  = $request->input('floor_id');
 
         if ($floorId) {

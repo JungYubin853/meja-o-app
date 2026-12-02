@@ -23,10 +23,8 @@
         get isPasswordValid() { return this.password.length >= 6; }
     }">
 
-    <!-- Ambient Subtle Glows -->
+    <!-- Clean Background Grid -->
     <div class="fixed inset-0 pointer-events-none z-0">
-        <div class="absolute -top-24 -right-24 w-72 h-72 bg-amber-200/25 rounded-full blur-3xl"></div>
-        <div class="absolute -bottom-24 -left-24 w-72 h-72 bg-slate-200/40 rounded-full blur-3xl"></div>
         <div class="absolute inset-0 bg-grid-pattern opacity-50"></div>
     </div>
 

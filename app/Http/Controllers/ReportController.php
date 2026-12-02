@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Waitlist;
 use App\Models\VisitorLog;
+use App\Models\ErrorReport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
@@ -20,13 +21,15 @@ class ReportController extends Controller
         }
 
         $permissionMap = [
-            'overall'  => 'rep_overall',
-            'hourly'   => 'rep_daily',
-            'weekly'   => 'rep_weekly',
-            'daily'    => 'rep_monthly',
-            'monthly'  => 'rep_yearly',
-            'habits'   => 'rep_habits',
-            'waitlist' => 'rep_waitlist'
+            'overall'       => 'rep_overall',
+            'hourly'        => 'rep_daily',
+            'weekly'        => 'rep_weekly',
+            'daily'         => 'rep_monthly',
+            'monthly'       => 'rep_yearly',
+            'habits'        => 'rep_habits',
+            'waitlist'      => 'rep_waitlist',
+            'error_reports' => 'rep_error_reports',
+            'profiling'     => 'rep_profiling',
         ];
 
         // If no view specified, restore user's last visited query where they left off
@@ -59,6 +62,10 @@ class ReportController extends Controller
                 $viewMode = 'habits';
             } elseif ($user->hasPermission('rep_waitlist')) {
                 $viewMode = 'waitlist';
+            } elseif ($user->hasPermission('rep_error_reports')) {
+                $viewMode = 'error_reports';
+            } elseif ($user->hasPermission('rep_profiling')) {
+                $viewMode = 'profiling';
             } else {
                 abort(403, 'No report views available.');
             }
@@ -116,18 +123,27 @@ class ReportController extends Controller
         $outletId = $user ? $user->outlet_id : null;
         $selectedOutletId = $outletId;
         if ($user && $user->isSuperAdmin()) {
-            $sessionOutletId = session('selected_outlet_id');
-            $requestedOutletId = $request->input('outlet_id');
-            if ($requestedOutletId) {
-                $selectedOutletId = $requestedOutletId;
-                session(['selected_outlet_id' => $requestedOutletId]);
-            } elseif ($sessionOutletId && \App\Models\Outlet::find($sessionOutletId)) {
-                $selectedOutletId = $sessionOutletId;
+            if ($request->has('outlet_id')) {
+                $requestedOutletId = $request->input('outlet_id');
+                if ($requestedOutletId === 'all' || empty($requestedOutletId)) {
+                    $selectedOutletId = 'all';
+                    session(['selected_outlet_id' => 'all']);
+                } else {
+                    $selectedOutletId = $requestedOutletId;
+                    session(['selected_outlet_id' => $requestedOutletId]);
+                }
             } else {
-                $firstOutlet = \App\Models\Outlet::first();
-                $selectedOutletId = $firstOutlet ? $firstOutlet->id : null;
-                if ($selectedOutletId) {
-                    session(['selected_outlet_id' => $selectedOutletId]);
+                $sessionOutletId = session('selected_outlet_id');
+                if ($sessionOutletId === 'all') {
+                    $selectedOutletId = 'all';
+                } elseif ($sessionOutletId && \App\Models\Outlet::find($sessionOutletId)) {
+                    $selectedOutletId = $sessionOutletId;
+                } else {
+                    $firstOutlet = \App\Models\Outlet::first();
+                    $selectedOutletId = $firstOutlet ? $firstOutlet->id : null;
+                    if ($selectedOutletId) {
+                        session(['selected_outlet_id' => $selectedOutletId]);
+                    }
                 }
             }
         }
@@ -135,7 +151,7 @@ class ReportController extends Controller
 
         // 2. Filter Visitor Logs dynamically based on active tab view
         $baseLogQuery = VisitorLog::query();
-        if ($selectedOutletId) {
+        if ($selectedOutletId && $selectedOutletId !== 'all') {
             $baseLogQuery->where('outlet_id', $selectedOutletId);
         }
 
@@ -143,6 +159,9 @@ class ReportController extends Controller
 
         if ($viewMode === 'hourly') {
             $logQuery->whereDate('started_at', $dateFilter);
+            if ($user && $user->role === 'staff') {
+                $logQuery->where('created_by', $user->name);
+            }
         } elseif ($viewMode === 'weekly') {
             $logQuery->whereBetween('started_at', [$startOfWeek->copy()->startOfDay(), $endOfWeek->copy()->endOfDay()]);
         } elseif ($viewMode === 'daily') {
@@ -157,12 +176,176 @@ class ReportController extends Controller
 
         $logs = $logQuery->latest('started_at')->get();
 
+        // 2.5 Soft-Deleted Visitor Logs for Daily Report (Separated from active reports)
+        $deletedLogs = collect();
+        if ($viewMode === 'hourly') {
+            $deletedLogsQuery = VisitorLog::onlyTrashed()->with(['outlet', 'errorReport']);
+            if ($selectedOutletId && $selectedOutletId !== 'all') {
+                $deletedLogsQuery->where('outlet_id', $selectedOutletId);
+            }
+            $deletedLogsQuery->whereDate('started_at', $dateFilter);
+            if ($user && $user->role === 'staff') {
+                $deletedLogsQuery->where('created_by', $user->name);
+            }
+            $deletedLogs = $deletedLogsQuery->latest('deleted_at')->get();
+        }
+
         // 3. Waitlist Query
         $waitlistQuery = Waitlist::whereDate('created_at', $dateFilter);
-        if ($selectedOutletId) {
+        if ($selectedOutletId && $selectedOutletId !== 'all') {
             $waitlistQuery->where('outlet_id', $selectedOutletId);
         }
         $waitlists = $waitlistQuery->latest()->get();
+
+        // 3.5 Error Reports Query & Pending Count
+        $errorReports = [];
+        $deletedErrorReports = [];
+        $errPendingQuery = ErrorReport::where('status', 'pending');
+        if (!$user->isSuperAdmin() && $outletId) {
+            $errPendingQuery->where('outlet_id', $outletId);
+        } elseif ($user->isSuperAdmin() && $selectedOutletId && $selectedOutletId !== 'all') {
+            $errPendingQuery->where('outlet_id', $selectedOutletId);
+        }
+        $errorReportPendingCount = $errPendingQuery->count();
+
+        if ($viewMode === 'error_reports') {
+            $errorReportsQuery = ErrorReport::with(['outlet', 'visitorLog', 'user'])
+                ->where('status', 'pending')
+                ->where(function ($q) use ($dateFilter) {
+                    $q->whereDate('session_started_at', $dateFilter)
+                      ->orWhere(function ($q2) use ($dateFilter) {
+                          $q2->whereNull('session_started_at')
+                             ->whereDate('created_at', $dateFilter);
+                      });
+                });
+            if (!$user->isSuperAdmin() && $outletId) {
+                $errorReportsQuery->where('outlet_id', $outletId);
+            } elseif ($user->isSuperAdmin() && $selectedOutletId && $selectedOutletId !== 'all') {
+                $errorReportsQuery->where('outlet_id', $selectedOutletId);
+            }
+            $errorReports = $errorReportsQuery->latest()->get();
+
+            // Soft-deleted error report history (audit log)
+            $deletedErrorReportsQuery = ErrorReport::with(['outlet', 'visitorLog', 'user', 'resolver'])
+                ->where('status', 'deleted')
+                ->where(function ($q) use ($dateFilter) {
+                    $q->whereDate('session_started_at', $dateFilter)
+                      ->orWhere(function ($q2) use ($dateFilter) {
+                          $q2->whereNull('session_started_at')
+                             ->whereDate('created_at', $dateFilter);
+                      });
+                });
+            if (!$user->isSuperAdmin() && $outletId) {
+                $deletedErrorReportsQuery->where('outlet_id', $outletId);
+            } elseif ($user->isSuperAdmin() && $selectedOutletId && $selectedOutletId !== 'all') {
+                $deletedErrorReportsQuery->where('outlet_id', $selectedOutletId);
+            }
+            $deletedErrorReports = $deletedErrorReportsQuery->latest('resolved_at')->get();
+        }
+
+        $pendingReportsByLog = ErrorReport::where('status', 'pending')->get()->keyBy('visitor_log_id');
+        $reportedLogIds = $pendingReportsByLog->keys()->filter()->toArray();
+
+        // 3.6 Profiling Stats Query
+        $profilingStats = [
+            'total'         => 0,
+            'pekerja'       => 0,
+            'mahasiswa'     => 0,
+            'siswa'         => 0,
+            'keluarga'      => 0,
+            'other'         => 0,
+            'pekerja_pct'   => 0,
+            'mahasiswa_pct' => 0,
+            'siswa_pct'     => 0,
+            'keluarga_pct'  => 0,
+            'dominant'      => null,
+            'dominant_pct'  => 0,
+        ];
+        $profilingPeriod = $request->input('period', 'all');
+        $profilingOutletComparison = [];
+        $profilingLogs = [];
+
+        if ($viewMode === 'profiling') {
+            $profQuery = VisitorLog::query()->whereDate('started_at', $dateFilter);
+            if ($selectedOutletId && $selectedOutletId !== 'all') {
+                $profQuery->where('outlet_id', $selectedOutletId);
+            }
+
+            $profLogsAll = $profQuery->get();
+
+            $pekerjaCount   = $profLogsAll->where('customer_profile', 'Pekerja')->count();
+            $mahasiswaCount = $profLogsAll->where('customer_profile', 'Mahasiswa')->count();
+            $siswaCount     = $profLogsAll->where('customer_profile', 'Siswa')->count();
+            $keluargaCount  = $profLogsAll->where('customer_profile', 'Keluarga')->count();
+            $totalCount     = $pekerjaCount + $mahasiswaCount + $siswaCount + $keluargaCount;
+            $otherCount     = $profLogsAll->count() - $totalCount;
+
+            $pekerjaPct   = $totalCount > 0 ? round(($pekerjaCount / $totalCount) * 100, 1) : 0;
+            $mahasiswaPct = $totalCount > 0 ? round(($mahasiswaCount / $totalCount) * 100, 1) : 0;
+            $siswaPct     = $totalCount > 0 ? round(($siswaCount / $totalCount) * 100, 1) : 0;
+            $keluargaPct  = $totalCount > 0 ? round(($keluargaCount / $totalCount) * 100, 1) : 0;
+
+            // Find dominant segment
+            $categories = [
+                'Pekerja'   => $pekerjaCount,
+                'Mahasiswa' => $mahasiswaCount,
+                'Siswa'     => $siswaCount,
+                'Keluarga'  => $keluargaCount,
+            ];
+            arsort($categories);
+            $dominantName = array_key_first($categories);
+            $dominantVal = $categories[$dominantName];
+            $dominantPct = $totalCount > 0 ? round(($dominantVal / $totalCount) * 100, 1) : 0;
+
+            $profilingStats = [
+                'total'         => $totalCount,
+                'pekerja'       => $pekerjaCount,
+                'mahasiswa'     => $mahasiswaCount,
+                'siswa'         => $siswaCount,
+                'keluarga'      => $keluargaCount,
+                'other'         => $otherCount,
+                'pekerja_pct'   => $pekerjaPct,
+                'mahasiswa_pct' => $mahasiswaPct,
+                'siswa_pct'     => $siswaPct,
+                'keluarga_pct'  => $keluargaPct,
+                'dominant'      => $dominantVal > 0 ? $dominantName : null,
+                'dominant_pct'  => $dominantPct,
+            ];
+
+            // Outlet Comparison for all outlets
+            foreach ($outlets as $out) {
+                $outLogs = VisitorLog::where('outlet_id', $out->id)
+                    ->whereDate('started_at', $dateFilter)
+                    ->get();
+                $outPekerja = $outLogs->where('customer_profile', 'Pekerja')->count();
+                $outMhs = $outLogs->where('customer_profile', 'Mahasiswa')->count();
+                $outSiswa = $outLogs->where('customer_profile', 'Siswa')->count();
+                $outKeluarga = $outLogs->where('customer_profile', 'Keluarga')->count();
+                $outTotal = $outPekerja + $outMhs + $outSiswa + $outKeluarga;
+
+                $outCats = ['Pekerja' => $outPekerja, 'Mahasiswa' => $outMhs, 'Siswa' => $outSiswa, 'Keluarga' => $outKeluarga];
+                arsort($outCats);
+                $outDom = array_key_first($outCats);
+                $outDomVal = $outCats[$outDom];
+
+                $profilingOutletComparison[] = [
+                    'outlet'        => $out,
+                    'total'         => $outTotal,
+                    'pekerja'       => $outPekerja,
+                    'mahasiswa'     => $outMhs,
+                    'siswa'         => $outSiswa,
+                    'keluarga'      => $outKeluarga,
+                    'pekerja_pct'   => $outTotal > 0 ? round(($outPekerja / $outTotal) * 100, 1) : 0,
+                    'mahasiswa_pct' => $outTotal > 0 ? round(($outMhs / $outTotal) * 100, 1) : 0,
+                    'siswa_pct'     => $outTotal > 0 ? round(($outSiswa / $outTotal) * 100, 1) : 0,
+                    'keluarga_pct'  => $outTotal > 0 ? round(($outKeluarga / $outTotal) * 100, 1) : 0,
+                    'dominant'      => $outDomVal > 0 ? $outDom : '-',
+                    'dominant_pct'  => $outTotal > 0 ? round(($outDomVal / $outTotal) * 100, 1) : 0,
+                ];
+            }
+
+            $profilingLogs = (clone $profQuery)->whereNotNull('customer_profile')->latest('started_at')->take(50)->get();
+        }
 
         // 4. Totals for Cards
         $overallStats = [];
@@ -254,10 +437,13 @@ class ReportController extends Controller
             }
 
             // 2. Fetch all completed logs for the selected outlet for the given year
-            $yearLogs = VisitorLog::with('table')->where('outlet_id', $selectedOutletId)
+            $yearLogsQuery = VisitorLog::with('table')
                                   ->whereYear('started_at', $year)
-                                  ->whereNotNull('ended_at')
-                                  ->get();
+                                  ->whereNotNull('ended_at');
+            if ($selectedOutletId && $selectedOutletId !== 'all') {
+                $yearLogsQuery->where('outlet_id', $selectedOutletId);
+            }
+            $yearLogs = $yearLogsQuery->get();
 
             // 3. Process logs
             $hourlyTracker = array_fill(0, 24, ['total' => 0, 'count' => 0]);
@@ -368,7 +554,17 @@ class ReportController extends Controller
             'waitlists',
             'overallStats',
             'outlets',
-            'selectedOutletId'
+            'selectedOutletId',
+            'errorReports',
+            'deletedErrorReports',
+            'deletedLogs',
+            'pendingReportsByLog',
+            'errorReportPendingCount',
+            'reportedLogIds',
+            'profilingStats',
+            'profilingPeriod',
+            'profilingOutletComparison',
+            'profilingLogs'
         ));
     }
 
@@ -386,13 +582,15 @@ class ReportController extends Controller
         $view  = $request->query('view', 'hourly');
         
         $permissionMap = [
-            'overall'  => 'rep_overall',
-            'hourly'   => 'rep_daily',
-            'weekly'   => 'rep_weekly',
-            'daily'    => 'rep_monthly',
-            'monthly'  => 'rep_yearly',
-            'habits'   => 'rep_habits',
-            'waitlist' => 'rep_waitlist'
+            'overall'       => 'rep_overall',
+            'hourly'        => 'rep_daily',
+            'weekly'        => 'rep_weekly',
+            'daily'         => 'rep_monthly',
+            'monthly'       => 'rep_yearly',
+            'habits'        => 'rep_habits',
+            'waitlist'      => 'rep_waitlist',
+            'error_reports' => 'rep_error_reports',
+            'profiling'     => 'rep_profiling',
         ];
 
         if (isset($permissionMap[$view]) && !$user->hasPermission($permissionMap[$view])) {
@@ -473,5 +671,145 @@ class ReportController extends Controller
 
         // 2. PDF / PRINT VIEW
         return view('reports.export-pdf', compact('logs', 'view', 'date', 'month', 'year', 'filename', 'reportTitle'));
+    }
+
+    /**
+     * Submit an error report by staff for a misclicked checkout / wrong pax
+     */
+    public function storeErrorReport(Request $request)
+    {
+        $user = Auth::user();
+        if (!$user) {
+            abort(403);
+        }
+
+        $request->validate([
+            'visitor_log_id' => 'required|exists:visitor_logs,id',
+            'reason'         => 'nullable|string|max:500',
+        ]);
+
+        $log = VisitorLog::findOrFail($request->visitor_log_id);
+
+        // Safety measure: Error reports can only be submitted for sessions within 1 week
+        if ($log->started_at && Carbon::parse($log->started_at)->lt(now()->subDays(7)->startOfDay())) {
+            return back()->with('error', __('Error reports can only be submitted for sessions within 1 week.'));
+        }
+
+        // Check if an active error report already exists for this log
+        $existing = ErrorReport::where('visitor_log_id', $log->id)
+            ->where('status', 'pending')
+            ->first();
+
+        if ($existing) {
+            return back()->with('error', __('An error report has already been submitted for this session.'));
+        }
+
+        ErrorReport::create([
+            'outlet_id'          => $log->outlet_id,
+            'visitor_log_id'     => $log->id,
+            'user_id'            => $user->id,
+            'staff_name'         => $user->name,
+            'table_number'       => $log->table_number,
+            'pax'                => $log->pax,
+            'customer_name'      => $log->customer_name,
+            'session_started_at' => $log->started_at,
+            'session_ended_at'   => $log->ended_at,
+            'reason'             => $request->reason ?: __('Checkout misclick / Customer canceled'),
+            'status'             => 'pending',
+        ]);
+
+        return back()->with('success', __('Error report submitted successfully. Admin has been notified.'));
+    }
+
+    /**
+     * Cancel / abort a pending error report (e.g. if staff accidentally reported the wrong log)
+     */
+    public function cancelErrorReport(Request $request, $visitorLogId)
+    {
+        $user = Auth::user();
+        if (!$user) {
+            abort(403);
+        }
+
+        $report = ErrorReport::where('visitor_log_id', $visitorLogId)
+            ->where('status', 'pending')
+            ->first();
+
+        if (!$report) {
+            return back()->with('error', __('No pending error report found to cancel.'));
+        }
+
+        $canCancel = $user->isSuperAdmin()
+            || ($user->isAdmin() && $report->outlet_id === $user->outlet_id)
+            || ($report->user_id === $user->id);
+
+        if (!$canCancel) {
+            abort(403, 'Unauthorized to cancel this error report.');
+        }
+
+        $report->delete();
+
+        return back()->with('success', __('Error report cancelled. It has been removed from the Admin queue.'));
+    }
+
+    /**
+     * Soft-delete erroneous visitor log (keeps row in DB with deleted_at, automatically excluded from all active reports)
+     */
+    public function deleteErrorReportRecord(Request $request, $id)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdmin() && !$user->isSuperAdmin())) {
+            abort(403, 'Unauthorized');
+        }
+
+        $report = ErrorReport::findOrFail($id);
+
+        if ($user->isAdmin() && $report->outlet_id !== $user->outlet_id) {
+            abort(403, 'Unauthorized for this outlet.');
+        }
+
+        // Soft-delete the visitor log so it stays in DB for audit/history but is excluded from all active reports & charts
+        $log = $report->visitorLog ?? ($report->visitor_log_id ? VisitorLog::withTrashed()->find($report->visitor_log_id) : null);
+        if ($log && !$log->trashed()) {
+            $log->update([
+                'deleted_by'    => $user->email ?? $user->name,
+                'delete_reason' => $report->reason ?: __('Reported error'),
+            ]);
+            $log->delete();
+        }
+
+        // Mark error report as deleted (keep audit history instead of hard deleting)
+        $report->update([
+            'status'      => 'deleted',
+            'resolved_by' => $user->id,
+            'resolved_at' => now(),
+        ]);
+
+        return back()->with('success', __('Record soft-deleted and separated from active reports.'));
+    }
+
+    /**
+     * Dismiss an error report without deleting the visitor log
+     */
+    public function dismissErrorReport(Request $request, $id)
+    {
+        $user = Auth::user();
+        if (!$user || (!$user->isAdmin() && !$user->isSuperAdmin())) {
+            abort(403, 'Unauthorized');
+        }
+
+        $report = ErrorReport::findOrFail($id);
+
+        if ($user->isAdmin() && $report->outlet_id !== $user->outlet_id) {
+            abort(403, 'Unauthorized for this outlet.');
+        }
+
+        $report->update([
+            'status'      => 'dismissed',
+            'resolved_by' => $user->id,
+            'resolved_at' => now(),
+        ]);
+
+        return back()->with('success', __('Error report dismissed.'));
     }
 }

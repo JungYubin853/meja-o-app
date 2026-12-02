@@ -9,6 +9,7 @@ class Waitlist extends Model
     protected $fillable = [
         'outlet_id',
         'customer_name',
+        'customer_profile',
         'phone',
         'pax',
         'status',

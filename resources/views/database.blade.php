@@ -15,7 +15,26 @@
 
 <x-app-layout title="Meja-O | Visitor Analytics & Database">
 
-    <main class="max-w-[84rem] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4" x-data="{ exportMenuOpen: false }">
+    <main class="max-w-[84rem] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4" 
+        x-data="{ 
+            exportMenuOpen: false,
+            errorModalOpen: false,
+            errorLogId: null,
+            errorTable: '',
+            errorPax: 0,
+            errorCustomer: '',
+            errorStarted: '',
+            errorReason: '',
+            openErrorReportModal(id, table, pax, customer, started) {
+                this.errorLogId = id;
+                this.errorTable = table;
+                this.errorPax = pax;
+                this.errorCustomer = customer;
+                this.errorStarted = started;
+                this.errorReason = '';
+                this.errorModalOpen = true;
+            }
+        }">
 
         <!-- Navigation Tabs: Overall, Daily Report, Monthly Report, Yearly Report, and Waitlist -->
         <div class="flex items-center gap-1.5 overflow-x-auto pb-1 touch-scroll scrollbar-none">
@@ -55,6 +74,23 @@
             class="px-3.5 py-2 rounded-xl text-xs font-bold transition shrink-0 {{ $viewMode === 'habits' ? 'bg-slate-900 text-white shadow-soft-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50' }}">{{ __('Customer Habits') }}</a>
             @endif
 
+            @if (Auth::user()->hasPermission('rep_error_reports') || Auth::user()->isStaff())
+                <a href="/database?view=error_reports&date={{ $dateFilter }}"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold transition shrink-0 flex items-center gap-1.5 {{ $viewMode === 'error_reports' ? 'bg-slate-900 text-white shadow-soft-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50' }}">
+                    <span>{{ __('Error Report') }}</span>
+                    @if(isset($errorReportPendingCount) && $errorReportPendingCount > 0)
+                        <span class="inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-rose-500 text-white leading-none">
+                            {{ $errorReportPendingCount }}
+                        </span>
+                    @endif
+                </a>
+            @endif
+
+            @if (Auth::user()->hasPermission('rep_profiling'))
+                <a href="/database?view=profiling&date={{ $dateFilter }}"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold transition shrink-0 {{ $viewMode === 'profiling' ? 'bg-slate-900 text-white shadow-soft-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50' }}">{{ __('Profiling') }}</a>
+            @endif
+
         </div>
 
         @if ($viewMode !== 'habits')
@@ -68,11 +104,14 @@
                 @if (auth()->check() && auth()->user()->isSuperAdmin() && $viewMode !== 'overall')
                     <form method="GET" action="/database" class="flex items-center m-0 p-0 w-full sm:w-auto">
                         <input type="hidden" name="view" value="{{ $viewMode }}">
-                        @if ($viewMode === 'hourly' || $viewMode === 'habits' || $viewMode === 'weekly') <input type="hidden" name="date" value="{{ $dateFilter }}"> @endif
+                        @if ($viewMode === 'hourly' || $viewMode === 'habits' || $viewMode === 'weekly' || $viewMode === 'error_reports' || $viewMode === 'profiling') <input type="hidden" name="date" value="{{ $dateFilter }}"> @endif
                         @if ($viewMode === 'daily') <input type="hidden" name="month" value="{{ $monthFilter }}"> @endif
                         @if ($viewMode === 'monthly') <input type="hidden" name="year" value="{{ $yearFilter }}"> @endif
                         
                         <select name="outlet_id" onchange="this.form.submit()" class="h-10 text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-soft-xs cursor-pointer w-full sm:w-auto">
+                            <option value="all" {{ ($selectedOutletId ?? '') === 'all' ? 'selected' : '' }}>
+                                {{ __('All Outlets') }}
+                            </option>
                             @foreach ($outlets ?? [] as $outlet)
                                 <option value="{{ $outlet->id }}" {{ ($selectedOutletId ?? '') == $outlet->id ? 'selected' : '' }}>
                                     {{ $outlet->name }}
@@ -112,14 +151,14 @@
                                 @endif
                             </div>
 
-                        @elseif ($viewMode === 'hourly' || $viewMode === 'habits' || $viewMode === 'overall')
+                        @elseif ($viewMode === 'hourly' || $viewMode === 'habits' || $viewMode === 'overall' || $viewMode === 'error_reports' || $viewMode === 'profiling')
                             <input type="date" name="date" value="{{ $dateFilter }}" onchange="this.form.submit()" class="h-10 text-xs px-3 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 box-border m-0 flex-1 sm:w-auto">
                             
                         @endif
                     </form>
                 @endif
 
-                @if ($viewMode !== 'waitlist')
+                @if ($viewMode !== 'waitlist' && $viewMode !== 'error_reports' && $viewMode !== 'profiling')
                     <div class="relative flex items-center w-full sm:w-auto shrink-0" @click.away="exportMenuOpen = false">
                         <button type="button" @click="exportMenuOpen = !exportMenuOpen"
                             class="h-10 w-full sm:w-auto bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-soft-xs box-border">
@@ -1169,7 +1208,7 @@
         @endif
 
 
-        @if ($viewMode !== 'overall' && $viewMode !== 'waitlist' && $viewMode !== 'habits')
+        @if ($viewMode !== 'overall' && $viewMode !== 'waitlist' && $viewMode !== 'habits' && $viewMode !== 'error_reports' && $viewMode !== 'profiling')
         <!-- VISITOR DINING LOG ENTRIES (With Dropdown Per-Page 10, 25, 50, 100 & Numbered Pagination) -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-soft-xs overflow-hidden"
             x-data="{
@@ -1289,6 +1328,9 @@
                                 <th class="py-2.5 px-3 sm:px-4">{{ __('Elapsed') }}</th>
                                 <th class="py-2.5 px-3 sm:px-4">{{ __('Staff') }}</th>
                             @endif
+                            @if ($viewMode === 'hourly')
+                                <th class="py-2.5 px-3 sm:px-4 text-center">{{ __('Action') }}</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -1312,10 +1354,58 @@
                                         {{ $log->time_elapsed ?? '-' }}</td>
                                     <td class="py-2.5 px-3 sm:px-4 text-slate-600">{{ $log->created_by ?? '-' }}</td>
                                 @endif
+                                @if ($viewMode === 'hourly')
+                                    <td class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap">
+                                        @php
+                                            $isWithinOneWeek = $log->started_at && \Carbon\Carbon::parse($log->started_at)->greaterThanOrEqualTo(now()->subDays(7)->startOfDay());
+                                            $pendingRep = $pendingReportsByLog[$log->id] ?? null;
+                                            $canCancelReport = $pendingRep && auth()->check() && (
+                                                auth()->user()->isSuperAdmin() ||
+                                                (auth()->user()->isAdmin() && $pendingRep->outlet_id === auth()->user()->outlet_id) ||
+                                                $pendingRep->user_id === auth()->id()
+                                            );
+                                        @endphp
+                                        @if (in_array($log->id, $reportedLogIds ?? []))
+                                            <div class="inline-flex items-center justify-center gap-1.5">
+                                                <span class="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
+                                                    <span>{{ __('Reported') }}</span>
+                                                </span>
+                                                @if ($canCancelReport)
+                                                    <form method="POST" action="/error-reports/cancel/{{ $log->id }}"
+                                                        onsubmit="return confirm('{{ __('Cancel this error report? It will be removed from the Error Report queue.') }}');"
+                                                        class="inline m-0 p-0">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit"
+                                                            class="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition shadow-2xs cursor-pointer"
+                                                            title="{{ __('Cancel Error Report') }}">
+                                                            <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                                            </svg>
+                                                            <span>{{ __('Cancel') }}</span>
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
+                                        @elseif ($isWithinOneWeek)
+                                            <button type="button"
+                                                @click="openErrorReportModal({{ $log->id }}, '{{ $log->table_number ?? '-' }}', {{ $log->pax }}, '{{ addslashes($log->customer_name ?? 'Guest') }}', '{{ $log->started_at ? \Carbon\Carbon::parse($log->started_at)->format('d M, H:i') : '-' }}')"
+                                                class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 hover:border-rose-300 min-w-[105px] transition shadow-2xs cursor-pointer">
+                                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                                </svg>
+                                                <span>{{ __('Error Report') }}</span>
+                                            </button>
+                                        @else
+                                            <span class="text-xs text-slate-400 font-medium select-none">-</span>
+                                        @endif
+                                    </td>
+                                @endif
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()) ? 8 : 6 }}"
+                                <td colspan="{{ (auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()) ? 8 : 6) + ($viewMode === 'hourly' ? 1 : 0) }}"
                                     class="text-center py-10 text-slate-400 font-medium">
                                     {{ __('No visitor log records found for this filter criteria.') }}
                                 </td>
@@ -1370,6 +1460,977 @@
             @endif
         </div>
             @endif
+
+        @if ($viewMode === 'hourly')
+            <!-- SOFT-DELETED VISITOR LOGS (Separated from active reports & analytics) -->
+            <div class="bg-white rounded-2xl border border-rose-200/80 shadow-soft-xs overflow-hidden"
+                x-data="{
+                    perPage: 5,
+                    currentPage: 1,
+                    totalRecords: {{ count($deletedLogs ?? []) }},
+                    get totalPages() {
+                        return Math.max(1, Math.ceil(this.totalRecords / this.perPage));
+                    },
+                    nextPage() {
+                        if (this.currentPage < this.totalPages) this.currentPage++;
+                    },
+                    prevPage() {
+                        if (this.currentPage > 1) this.currentPage--;
+                    },
+                    goToPage(p) {
+                        if (p >= 1 && p <= this.totalPages) this.currentPage = p;
+                    },
+                    get pageRange() {
+                        const total = this.totalPages;
+                        const current = this.currentPage;
+                        const delta = 2;
+                        const range = [];
+                        for (let i = Math.max(2, current - delta); i <= Math.min(total - 1, current + delta); i++) range.push(i);
+                        if (current - delta > 2) range.unshift('...');
+                        if (current + delta < total - 1) range.push('...');
+                        range.unshift(1);
+                        if (total > 1) range.push(total);
+                        return range;
+                    }
+                }">
+
+                <div class="p-3 sm:p-4 border-b border-rose-100 bg-rose-50/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h3 class="font-bold text-slate-800 text-sm">{{ __('Deleted Records (Soft Deleted)') }}</h3>
+                        <span class="text-xs font-semibold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full border border-rose-200 tabular-nums">
+                            {{ count($deletedLogs ?? []) }} {{ __('Records') }}
+                        </span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                            {{ __('Excluded from all reports') }}
+                        </span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 self-end sm:self-auto">
+                        <span class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">{{ __('Rows per page:') }}</span>
+                        <select x-model.number="perPage" @change="currentPage = 1"
+                            class="h-8 text-xs font-bold px-2 py-0 bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer">
+                            <option :value="5">5</option>
+                            <option :value="10">10</option>
+                            <option :value="25">25</option>
+                            <option :value="50">50</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto touch-scroll">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Log ID') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Customer Name') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Table') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Guests') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Started') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Ended') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Reason / Notes') }}</th>
+                                <th class="py-2.5 px-3 sm:px-4">{{ __('Deleted At') }}</th>
+                                @if (auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('Deleted By') }}</th>
+                                @endif
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @forelse($deletedLogs ?? [] as $dLog)
+                                <tr class="hover:bg-rose-50/30 transition text-slate-500"
+                                    x-show="({{ $loop->iteration }} > (currentPage - 1) * perPage) && ({{ $loop->iteration }} <= currentPage * perPage)"
+                                    x-cloak>
+                                    <td class="py-2.5 px-3 sm:px-4 font-bold text-slate-700 line-through decoration-rose-400">#{{ $dLog->id }}</td>
+                                    <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-700">
+                                        {{ ($dLog->customer_name && !in_array($dLog->customer_name, ['Walk-in Guest', 'Walk-In Guest', 'Walk-in', 'Walk-In'])) ? $dLog->customer_name : __('Guest') }}
+                                    </td>
+                                    <td class="py-2.5 px-3 sm:px-4">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">
+                                            T{{ $dLog->table_number ?? '-' }}
+                                        </span>
+                                    </td>
+                                    <td class="py-2.5 px-3 sm:px-4 font-bold text-rose-600">{{ $dLog->pax }} Pax</td>
+                                    <td class="py-2.5 px-3 sm:px-4 tabular-nums whitespace-nowrap">
+                                        {{ $dLog->started_at ? \Carbon\Carbon::parse($dLog->started_at)->format('d M, H:i') : '-' }}
+                                    </td>
+                                    <td class="py-2.5 px-3 sm:px-4 tabular-nums whitespace-nowrap">
+                                        {{ $dLog->ended_at ? \Carbon\Carbon::parse($dLog->ended_at)->format('d M, H:i') : '-' }}
+                                    </td>
+                                    <td class="py-2.5 px-3 sm:px-4 max-w-xs truncate" title="{{ $dLog->delete_reason ?: ($dLog->errorReport->reason ?? '') }}">
+                                        {{ $dLog->delete_reason ?: ($dLog->errorReport->reason ?? '-') }}
+                                    </td>
+                                    <td class="py-2.5 px-3 sm:px-4 tabular-nums whitespace-nowrap text-rose-600 font-medium">
+                                        {{ $dLog->deleted_at ? \Carbon\Carbon::parse($dLog->deleted_at)->format('d M Y, H:i') : '-' }}
+                                    </td>
+                                    @if (auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
+                                        <td class="py-2.5 px-3 sm:px-4 text-slate-600 font-medium">
+                                            {{ $dLog->deleted_by ?? '-' }}
+                                        </td>
+                                    @endif
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="{{ auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()) ? 9 : 8 }}"
+                                        class="text-center py-8 text-slate-400 font-medium">
+                                        {{ __('No deleted records for this date.') }}
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (count($deletedLogs ?? []) > 0)
+                    <div class="p-3 sm:p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium">
+                        <span>
+                            {{ __('Showing') }} <strong class="text-slate-800"
+                                x-text="totalRecords > 0 ? ((currentPage - 1) * perPage) + 1 : 0"></strong>
+                            {{ __('to') }} <strong class="text-slate-800"
+                                x-text="Math.min(currentPage * perPage, totalRecords)"></strong>
+                            {{ __('of') }} <strong class="text-slate-800" x-text="totalRecords"></strong> {{ __('records') }}
+                        </span>
+
+                        <template x-if="totalPages > 1">
+                            <div class="flex items-center gap-1 overflow-x-auto py-1">
+                                <button type="button" @click="prevPage()" :disabled="currentPage === 1"
+                                    :class="currentPage === 1 ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                    class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                                </button>
+
+                                <template x-for="(page, idx) in pageRange" :key="idx">
+                                    <span>
+                                        <template x-if="page === '...'">
+                                            <span class="w-6 h-7 sm:h-8 flex items-center justify-center text-xs font-bold text-slate-400 select-none shrink-0">...</span>
+                                        </template>
+                                        <template x-if="page !== '...'">
+                                            <button type="button" @click="goToPage(page)"
+                                                :class="currentPage === page ? 'bg-slate-900 text-white shadow-2xs' : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'"
+                                                class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs font-bold transition shrink-0 tabular-nums"
+                                                x-text="page">
+                                            </button>
+                                        </template>
+                                    </span>
+                                </template>
+
+                                <button type="button" @click="nextPage()" :disabled="currentPage >= totalPages"
+                                    :class="currentPage >= totalPages ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                    class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                @endif
+            </div>
+        @endif
+
+        <!-- ========================================== -->
+        <!-- ERROR REPORTS VIEW                         -->
+        <!-- ========================================== -->
+        @if ($viewMode === 'error_reports')
+            <div class="space-y-4">
+                <!-- Error Reports Table -->
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-soft-xs overflow-hidden"
+                    x-data="{
+                        perPage: 10,
+                        currentPage: 1,
+                        totalRecords: {{ count($errorReports ?? []) }},
+                        get totalPages() {
+                            return Math.max(1, Math.ceil(this.totalRecords / this.perPage));
+                        },
+                        nextPage() {
+                            if (this.currentPage < this.totalPages) this.currentPage++;
+                        },
+                        prevPage() {
+                            if (this.currentPage > 1) this.currentPage--;
+                        },
+                        goToPage(p) {
+                            if (p >= 1 && p <= this.totalPages) this.currentPage = p;
+                        },
+                        get pageRange() {
+                            const total = this.totalPages;
+                            const current = this.currentPage;
+                            const delta = 2;
+                            const range = [];
+                            for (let i = Math.max(2, current - delta); i <= Math.min(total - 1, current + delta); i++) range.push(i);
+                            if (current - delta > 2) range.unshift('...');
+                            if (current + delta < total - 1) range.push('...');
+                            range.unshift(1);
+                            if (total > 1) range.push(total);
+                            return range;
+                        }
+                    }">
+                    
+                    <div class="p-3 sm:p-4 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <h3 class="font-bold text-slate-800 text-sm">{{ __('Reported Sessions Queue') }}</h3>
+                            <span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full border border-slate-200 tabular-nums">
+                                {{ count($errorReports ?? []) }} {{ __('Reports') }}
+                            </span>
+                        </div>
+
+                        <!-- Rows per page selector -->
+                        <div class="flex items-center gap-1.5 self-end sm:self-auto">
+                            <span class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">{{ __('Rows per page:') }}</span>
+                            <select x-model.number="perPage" @change="currentPage = 1"
+                                class="h-8 text-xs font-bold px-2 py-0 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer">
+                                <option :value="5">5</option>
+                                <option :value="10">10</option>
+                                <option :value="25">25</option>
+                                <option :value="50">50</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto touch-scroll">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('REPORT ID') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('OUTLET') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('STAFF REPORTER') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('LOG ID & TABLE') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('MISINPUT PAX') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('DATE & SESSION') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('REASON / NOTES') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4 text-center">{{ __('ACTION') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @forelse($errorReports ?? [] as $report)
+                                    <tr class="hover:bg-slate-50/60 transition"
+                                        x-show="({{ $loop->iteration }} > (currentPage - 1) * perPage) && ({{ $loop->iteration }} <= currentPage * perPage)"
+                                        x-cloak>
+                                        <!-- REPORT ID alone -->
+                                        <td class="py-2.5 px-3 sm:px-4 font-bold text-slate-900">#{{ $report->id }}</td>
+                                        
+                                        <!-- OUTLET -->
+                                        <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-800 whitespace-nowrap">
+                                            {{ $report->outlet->name ?? '-' }}
+                                        </td>
+
+                                        <!-- STAFF REPORTER (Email only, no circle S icon) -->
+                                        <td class="py-2.5 px-3 sm:px-4 text-slate-700 font-medium">
+                                            {{ $report->user->email ?? $report->staff_name }}
+                                        </td>
+
+                                        <!-- LOG ID & TABLE -->
+                                        <td class="py-2.5 px-3 sm:px-4 whitespace-nowrap">
+                                            <span class="font-bold text-slate-900">#{{ $report->visitor_log_id }}</span>
+                                            <span class="text-slate-400 mx-1">&bull;</span>
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                                T{{ $report->table_number ?? '-' }}
+                                            </span>
+                                        </td>
+
+                                        <!-- MISINPUT PAX -->
+                                        <td class="py-2.5 px-3 sm:px-4 font-bold text-rose-600">
+                                            {{ $report->pax }} Pax
+                                        </td>
+
+                                        <!-- DATE & SESSION -->
+                                        <td class="py-2.5 px-3 sm:px-4 text-slate-500 tabular-nums whitespace-nowrap">
+                                            {{ $report->session_started_at ? $report->session_started_at->format('d M Y, H:i') : '-' }}
+                                        </td>
+
+                                        <!-- REASON / NOTES -->
+                                        <td class="py-2.5 px-3 sm:px-4 text-slate-600 max-w-xs truncate" title="{{ $report->reason }}">
+                                            {{ $report->reason ?: __('No reason provided') }}
+                                        </td>
+
+                                        <!-- ACTION -->
+                                        <td class="py-2.5 px-3 sm:px-4 text-center whitespace-nowrap">
+                                            @if (auth()->check() && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
+                                                <div class="inline-flex items-center gap-1.5">
+                                                    <!-- Soft-Delete Misinput (Excludes VisitorLog from active reports while preserving DB audit record) -->
+                                                    <form method="POST" action="/error-reports/{{ $report->id }}/delete-record"
+                                                        onsubmit="return confirm('{{ __('Soft-delete this misinputted session record (Log #') }}{{ $report->visitor_log_id }}{{ __(')? It will be excluded from all active reports and moved to Deleted Records.') }}');"
+                                                        class="inline m-0 p-0">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit"
+                                                            class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-600 hover:text-white transition shadow-2xs cursor-pointer"
+                                                            title="{{ __('Soft-delete misinputted log record') }}">
+                                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                            </svg>
+                                                            <span>{{ __('Delete') }}</span>
+                                                        </button>
+                                                    </form>
+
+                                                    <!-- Dismiss Report -->
+                                                    <form method="POST" action="/error-reports/{{ $report->id }}/dismiss"
+                                                        onsubmit="return confirm('{{ __('Dismiss this report without deleting the session record?') }}');"
+                                                        class="inline m-0 p-0">
+                                                        @csrf
+                                                        <button type="submit"
+                                                            class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-bold bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-200 transition shadow-2xs cursor-pointer"
+                                                            title="{{ __('Dismiss report') }}">
+                                                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                                            </svg>
+                                                            <span>{{ __('Dismiss') }}</span>
+                                                        </button>
+                                                    </form>
+                                                </div>
+                                            @else
+                                                <span class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                                                    <span>{{ __('Pending Review') }}</span>
+                                                </span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="8" class="text-center py-12 text-slate-400 font-medium">
+                                            <div class="flex flex-col items-center justify-center gap-2">
+                                                <svg class="w-8 h-8 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                <span>{{ __('No pending error reports found. All records are accurate!') }}</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Footer Pagination -->
+                    @if (count($errorReports ?? []) > 0)
+                        <div class="p-3 sm:p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium">
+                            <span>
+                                {{ __('Showing') }} <strong class="text-slate-800"
+                                    x-text="totalRecords > 0 ? ((currentPage - 1) * perPage) + 1 : 0"></strong>
+                                {{ __('to') }} <strong class="text-slate-800"
+                                    x-text="Math.min(currentPage * perPage, totalRecords)"></strong>
+                                {{ __('of') }} <strong class="text-slate-800" x-text="totalRecords"></strong> {{ __('reports') }}
+                            </span>
+
+                            <template x-if="totalPages > 1">
+                                <div class="flex items-center gap-1 overflow-x-auto py-1">
+                                    <button type="button" @click="prevPage()" :disabled="currentPage === 1"
+                                        :class="currentPage === 1 ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                        class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                                    </button>
+
+                                    <template x-for="(page, idx) in pageRange" :key="idx">
+                                        <span>
+                                            <template x-if="page === '...'">
+                                                <span class="w-6 h-7 sm:h-8 flex items-center justify-center text-xs font-bold text-slate-400 select-none shrink-0">...</span>
+                                            </template>
+                                            <template x-if="page !== '...'">
+                                                <button type="button" @click="goToPage(page)"
+                                                    :class="currentPage === page ? 'bg-slate-900 text-white shadow-2xs' : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'"
+                                                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs font-bold transition shrink-0 tabular-nums"
+                                                    x-text="page">
+                                                </button>
+                                            </template>
+                                        </span>
+                                    </template>
+
+                                    <button type="button" @click="nextPage()" :disabled="currentPage >= totalPages"
+                                        :class="currentPage >= totalPages ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                        class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                    @endif
+                </div>
+
+                <!-- Deleted Records History Table (Soft Deleted Audit Trail) -->
+                <div class="bg-white rounded-2xl border border-rose-200/80 shadow-soft-xs overflow-hidden"
+                    x-data="{
+                        perPage: 10,
+                        currentPage: 1,
+                        totalRecords: {{ count($deletedErrorReports ?? []) }},
+                        get totalPages() {
+                            return Math.max(1, Math.ceil(this.totalRecords / this.perPage));
+                        },
+                        nextPage() {
+                            if (this.currentPage < this.totalPages) this.currentPage++;
+                        },
+                        prevPage() {
+                            if (this.currentPage > 1) this.currentPage--;
+                        },
+                        goToPage(p) {
+                            if (p >= 1 && p <= this.totalPages) this.currentPage = p;
+                        },
+                        get pageRange() {
+                            const total = this.totalPages;
+                            const current = this.currentPage;
+                            const delta = 2;
+                            const range = [];
+                            for (let i = Math.max(2, current - delta); i <= Math.min(total - 1, current + delta); i++) range.push(i);
+                            if (current - delta > 2) range.unshift('...');
+                            if (current + delta < total - 1) range.push('...');
+                            range.unshift(1);
+                            if (total > 1) range.push(total);
+                            return range;
+                        }
+                    }">
+
+                    <div class="p-3 sm:p-4 border-b border-rose-100 bg-rose-50/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="font-bold text-slate-800 text-sm">{{ __('Deleted Records (Soft Deleted)') }}</h3>
+                            <span class="text-xs font-semibold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full border border-rose-200 tabular-nums">
+                                {{ count($deletedErrorReports ?? []) }} {{ __('Records') }}
+                            </span>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                                {{ __('Excluded from all reports') }}
+                            </span>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 self-end sm:self-auto">
+                            <span class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">{{ __('Rows per page:') }}</span>
+                            <select x-model.number="perPage" @change="currentPage = 1"
+                                class="h-8 text-xs font-bold px-2 py-0 bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-900 cursor-pointer">
+                                <option :value="5">5</option>
+                                <option :value="10">10</option>
+                                <option :value="25">25</option>
+                                <option :value="50">50</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto touch-scroll">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('REPORT ID') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('OUTLET') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('STAFF REPORTER') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('LOG ID & TABLE') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('MISINPUT PAX') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('DATE & SESSION') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('REASON / NOTES') }}</th>
+                                    <th class="py-2.5 px-3 sm:px-4">{{ __('DELETED BY & AT') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @forelse($deletedErrorReports ?? [] as $dReport)
+                                    <tr class="hover:bg-rose-50/30 transition text-slate-500"
+                                        x-show="({{ $loop->iteration }} > (currentPage - 1) * perPage) && ({{ $loop->iteration }} <= currentPage * perPage)"
+                                        x-cloak>
+                                        <td class="py-2.5 px-3 sm:px-4 font-bold text-slate-700">#{{ $dReport->id }}</td>
+                                        <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-700 whitespace-nowrap">
+                                            {{ $dReport->outlet->name ?? '-' }}
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 font-medium text-slate-600">
+                                            {{ $dReport->user->email ?? $dReport->staff_name }}
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 whitespace-nowrap">
+                                            <span class="font-bold text-slate-700 line-through decoration-rose-400">#{{ $dReport->visitor_log_id }}</span>
+                                            <span class="text-slate-400 mx-1">&bull;</span>
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">
+                                                T{{ $dReport->table_number ?? '-' }}
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 font-bold text-rose-600">
+                                            {{ $dReport->pax }} Pax
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 tabular-nums whitespace-nowrap">
+                                            {{ $dReport->session_started_at ? $dReport->session_started_at->format('d M Y, H:i') : '-' }}
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 max-w-xs truncate" title="{{ $dReport->reason }}">
+                                            {{ $dReport->reason ?: __('No reason provided') }}
+                                        </td>
+                                        <td class="py-2.5 px-3 sm:px-4 whitespace-nowrap">
+                                            <div class="font-semibold text-slate-700">{{ $dReport->resolver->email ?? ($dReport->resolver->name ?? '-') }}</div>
+                                            <div class="text-[10px] text-rose-600 tabular-nums">
+                                                {{ $dReport->resolved_at ? $dReport->resolved_at->format('d M Y, H:i') : '-' }}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="8" class="text-center py-8 text-slate-400 font-medium">
+                                            {{ __('No deleted records for this date.') }}
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if (count($deletedErrorReports ?? []) > 0)
+                        <div class="p-3 sm:p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-medium">
+                            <span>
+                                {{ __('Showing') }} <strong class="text-slate-800"
+                                    x-text="totalRecords > 0 ? ((currentPage - 1) * perPage) + 1 : 0"></strong>
+                                {{ __('to') }} <strong class="text-slate-800"
+                                    x-text="Math.min(currentPage * perPage, totalRecords)"></strong>
+                                {{ __('of') }} <strong class="text-slate-800" x-text="totalRecords"></strong> {{ __('records') }}
+                            </span>
+
+                            <template x-if="totalPages > 1">
+                                <div class="flex items-center gap-1 overflow-x-auto py-1">
+                                    <button type="button" @click="prevPage()" :disabled="currentPage === 1"
+                                        :class="currentPage === 1 ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                        class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                                    </button>
+
+                                    <template x-for="(page, idx) in pageRange" :key="idx">
+                                        <span>
+                                            <template x-if="page === '...'">
+                                                <span class="w-6 h-7 sm:h-8 flex items-center justify-center text-xs font-bold text-slate-400 select-none shrink-0">...</span>
+                                            </template>
+                                            <template x-if="page !== '...'">
+                                                <button type="button" @click="goToPage(page)"
+                                                    :class="currentPage === page ? 'bg-slate-900 text-white shadow-2xs' : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'"
+                                                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs font-bold transition shrink-0 tabular-nums"
+                                                    x-text="page">
+                                                </button>
+                                            </template>
+                                        </span>
+                                    </template>
+
+                                    <button type="button" @click="nextPage()" :disabled="currentPage >= totalPages"
+                                        :class="currentPage >= totalPages ? 'border-slate-200 bg-white text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'"
+                                        class="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border transition text-xs font-bold shrink-0">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        @endif
+
+        <!-- ========================================== -->
+        <!-- PROFILING VIEW                             -->
+        <!-- ========================================== -->
+        @if ($viewMode === 'profiling' && Auth::user()->hasPermission('rep_profiling'))
+            <!-- Load Chart.js -->
+            <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+            @php
+                $showOutletComparison = auth()->check() && auth()->user()->isSuperAdmin() && !empty($profilingOutletComparison);
+            @endphp
+
+            <div class="space-y-4">
+                @if ($showOutletComparison)
+                    <!-- Top Row (Super Admin): 4 Category KPI Cards -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <!-- Card 1: Pekerja -->
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-blue-300 transition">
+                            <div>
+                                <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                                    {{ __('Pekerja') }}
+                                </span>
+                                <h4 class="text-[11px] font-semibold text-slate-500 mt-1">{{ __('Worker / Professional') }}</h4>
+                            </div>
+                            <div class="mt-3">
+                                <div class="flex items-baseline justify-between mb-1.5">
+                                    <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['pekerja'] ?? 0 }}</span>
+                                    <span class="text-xs font-bold text-blue-600 tabular-nums">{{ $profilingStats['pekerja_pct'] ?? 0 }}%</span>
+                                </div>
+                                <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-blue-500 h-1.5 rounded-full transition-all duration-500" style="width: {{ $profilingStats['pekerja_pct'] ?? 0 }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 2: Mahasiswa -->
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-purple-300 transition">
+                            <div>
+                                <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
+                                    {{ __('Mahasiswa') }}
+                                </span>
+                                <h4 class="text-[11px] font-semibold text-slate-500 mt-1">{{ __('University Student') }}</h4>
+                            </div>
+                            <div class="mt-3">
+                                <div class="flex items-baseline justify-between mb-1.5">
+                                    <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['mahasiswa'] ?? 0 }}</span>
+                                    <span class="text-xs font-bold text-purple-600 tabular-nums">{{ $profilingStats['mahasiswa_pct'] ?? 0 }}%</span>
+                                </div>
+                                <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-purple-500 h-1.5 rounded-full transition-all duration-500" style="width: {{ $profilingStats['mahasiswa_pct'] ?? 0 }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 3: Siswa -->
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-emerald-300 transition">
+                            <div>
+                                <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    {{ __('Siswa') }}
+                                </span>
+                                <h4 class="text-[11px] font-semibold text-slate-500 mt-1">{{ __('School / Undergrad') }}</h4>
+                            </div>
+                            <div class="mt-3">
+                                <div class="flex items-baseline justify-between mb-1.5">
+                                    <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['siswa'] ?? 0 }}</span>
+                                    <span class="text-xs font-bold text-emerald-600 tabular-nums">{{ $profilingStats['siswa_pct'] ?? 0 }}%</span>
+                                </div>
+                                <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-emerald-500 h-1.5 rounded-full transition-all duration-500" style="width: {{ $profilingStats['siswa_pct'] ?? 0 }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Card 4: Keluarga -->
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-amber-300 transition">
+                            <div>
+                                <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                                    {{ __('Keluarga') }}
+                                </span>
+                                <h4 class="text-[11px] font-semibold text-slate-500 mt-1">{{ __('Family Gathering') }}</h4>
+                            </div>
+                            <div class="mt-3">
+                                <div class="flex items-baseline justify-between mb-1.5">
+                                    <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['keluarga'] ?? 0 }}</span>
+                                    <span class="text-xs font-bold text-amber-600 tabular-nums">{{ $profilingStats['keluarga_pct'] ?? 0 }}%</span>
+                                </div>
+                                <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                                    <div class="bg-amber-500 h-1.5 rounded-full transition-all duration-500" style="width: {{ $profilingStats['keluarga_pct'] ?? 0 }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
+                <!-- Main Row: Category Distribution (Compact Height & Width) + Cross-Outlet Comparison (Right Side) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                    <!-- Left: Donut Chart (4 cols - compact width & natural height) -->
+                    <div class="lg:col-span-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col self-start">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">{{ __('Category Distribution') }}</h3>
+                            <span class="text-xs font-bold text-slate-500 tabular-nums">
+                                {{ $profilingStats['total'] ?? 0 }} {{ __('Profiled Visits') }}
+                            </span>
+                        </div>
+
+                        <div class="relative flex items-center justify-center py-2">
+                            @if(($profilingStats['total'] ?? 0) > 0)
+                                <div class="w-full max-w-[180px] aspect-square relative">
+                                    <canvas id="customerProfilingChart"></canvas>
+                                </div>
+                            @else
+                                <div class="text-center py-6 text-slate-400">
+                                    <p class="text-xs font-medium">{{ __('No customer profiling data recorded yet.') }}</p>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">{{ __('Staff will record category upon table seating.') }}</p>
+                                </div>
+                            @endif
+                        </div>
+
+                        <!-- Legend summary -->
+                        <div class="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100 text-[11px] font-semibold mt-2">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
+                                <span class="text-slate-600 truncate">{{ __('Pekerja') }}:</span>
+                                <strong class="text-slate-900 tabular-nums">{{ $profilingStats['pekerja_pct'] ?? 0 }}%</strong>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0"></span>
+                                <span class="text-slate-600 truncate">{{ __('Mahasiswa') }}:</span>
+                                <strong class="text-slate-900 tabular-nums">{{ $profilingStats['mahasiswa_pct'] ?? 0 }}%</strong>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                                <span class="text-slate-600 truncate">{{ __('Siswa') }}:</span>
+                                <strong class="text-slate-900 tabular-nums">{{ $profilingStats['siswa_pct'] ?? 0 }}%</strong>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+                                <span class="text-slate-600 truncate">{{ __('Keluarga') }}:</span>
+                                <strong class="text-slate-900 tabular-nums">{{ $profilingStats['keluarga_pct'] ?? 0 }}%</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if ($showOutletComparison)
+                        <!-- Right: Cross-Outlet Demographics Comparison (8 cols - same row as Pie Chart) -->
+                        <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 shadow-soft-xs overflow-hidden flex flex-col">
+                            <div class="p-3 sm:p-4 border-b border-slate-100 flex items-center justify-between">
+                                <h3 class="font-bold text-slate-800 text-sm">{{ __('Cross-Outlet Demographics Comparison') }}</h3>
+                                <span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full border border-slate-200">
+                                    {{ count($profilingOutletComparison) }} {{ __('Outlets') }}
+                                </span>
+                            </div>
+                            <div class="overflow-x-auto touch-scroll flex-1">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                        <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                            <th class="py-2.5 px-3 sm:px-4">{{ __('Outlet') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4">{{ __('Total Profiled') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4 text-blue-600">{{ __('Pekerja %') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4 text-purple-600">{{ __('Mahasiswa %') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4 text-emerald-600">{{ __('Siswa %') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4 text-amber-600">{{ __('Keluarga %') }}</th>
+                                            <th class="py-2.5 px-3 sm:px-4">{{ __('Dominant Segment') }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($profilingOutletComparison as $comp)
+                                            <tr class="hover:bg-slate-50/60 transition">
+                                                <td class="py-2.5 px-3 sm:px-4 font-bold text-slate-900 whitespace-nowrap">{{ $comp['outlet']->name ?? '-' }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-700 tabular-nums">{{ $comp['total'] }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-blue-600 font-bold tabular-nums">{{ $comp['pekerja_pct'] }}%</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-purple-600 font-bold tabular-nums">{{ $comp['mahasiswa_pct'] }}%</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-emerald-600 font-bold tabular-nums">{{ $comp['siswa_pct'] }}%</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-amber-600 font-bold tabular-nums">{{ $comp['keluarga_pct'] }}%</td>
+                                                <td class="py-2.5 px-3 sm:px-4 whitespace-nowrap">
+                                                    @if($comp['dominant'] !== '-')
+                                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-900 text-white">
+                                                            {{ $comp['dominant'] }} ({{ $comp['dominant_pct'] }}%)
+                                                        </span>
+                                                    @else
+                                                        <span class="text-slate-400">-</span>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    @else
+                        <!-- Right (Single Outlet Admin): 4 Category KPI Cards (8 cols) -->
+                        <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- Card 1: Pekerja -->
+                            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-blue-300 transition">
+                                <div>
+                                    <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+                                        {{ __('Pekerja') }}
+                                    </span>
+                                    <h4 class="text-xs font-semibold text-slate-500 mt-1">{{ __('Worker / Professional') }}</h4>
+                                </div>
+                                <div class="mt-4">
+                                    <div class="flex items-baseline justify-between mb-1.5">
+                                        <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['pekerja'] ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-blue-600 tabular-nums">{{ $profilingStats['pekerja_pct'] ?? 0 }}%</span>
+                                    </div>
+                                    <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                                        <div class="bg-blue-500 h-2 rounded-full transition-all duration-500" style="width: {{ $profilingStats['pekerja_pct'] ?? 0 }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Card 2: Mahasiswa -->
+                            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-purple-300 transition">
+                                <div>
+                                    <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200">
+                                        {{ __('Mahasiswa') }}
+                                    </span>
+                                    <h4 class="text-xs font-semibold text-slate-500 mt-1">{{ __('University Student') }}</h4>
+                                </div>
+                                <div class="mt-4">
+                                    <div class="flex items-baseline justify-between mb-1.5">
+                                        <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['mahasiswa'] ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-purple-600 tabular-nums">{{ $profilingStats['mahasiswa_pct'] ?? 0 }}%</span>
+                                    </div>
+                                    <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                                        <div class="bg-purple-500 h-2 rounded-full transition-all duration-500" style="width: {{ $profilingStats['mahasiswa_pct'] ?? 0 }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Card 3: Siswa -->
+                            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-emerald-300 transition">
+                                <div>
+                                    <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        {{ __('Siswa') }}
+                                    </span>
+                                    <h4 class="text-xs font-semibold text-slate-500 mt-1">{{ __('School / Undergrad') }}</h4>
+                                </div>
+                                <div class="mt-4">
+                                    <div class="flex items-baseline justify-between mb-1.5">
+                                        <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['siswa'] ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-emerald-600 tabular-nums">{{ $profilingStats['siswa_pct'] ?? 0 }}%</span>
+                                    </div>
+                                    <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                                        <div class="bg-emerald-500 h-2 rounded-full transition-all duration-500" style="width: {{ $profilingStats['siswa_pct'] ?? 0 }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Card 4: Keluarga -->
+                            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-soft-xs flex flex-col justify-between hover:border-amber-300 transition">
+                                <div>
+                                    <span class="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                                        {{ __('Keluarga') }}
+                                    </span>
+                                    <h4 class="text-xs font-semibold text-slate-500 mt-1">{{ __('Family Gathering') }}</h4>
+                                </div>
+                                <div class="mt-4">
+                                    <div class="flex items-baseline justify-between mb-1.5">
+                                        <span class="text-2xl font-black text-slate-900 tabular-nums">{{ $profilingStats['keluarga'] ?? 0 }}</span>
+                                        <span class="text-sm font-bold text-amber-600 tabular-nums">{{ $profilingStats['keluarga_pct'] ?? 0 }}%</span>
+                                    </div>
+                                    <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                                        <div class="bg-amber-500 h-2 rounded-full transition-all duration-500" style="width: {{ $profilingStats['keluarga_pct'] ?? 0 }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <!-- Chart.js Donut initialization script -->
+            <script>
+                document.addEventListener('DOMContentLoaded', function () {
+                    const canvas = document.getElementById('customerProfilingChart');
+                    if (!canvas) return;
+
+                    const total = {{ $profilingStats['total'] ?? 0 }};
+                    if (total === 0) return;
+
+                    new Chart(canvas.getContext('2d'), {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Pekerja', 'Mahasiswa', 'Siswa', 'Keluarga'],
+                            datasets: [{
+                                data: [
+                                    {{ $profilingStats['pekerja'] ?? 0 }},
+                                    {{ $profilingStats['mahasiswa'] ?? 0 }},
+                                    {{ $profilingStats['siswa'] ?? 0 }},
+                                    {{ $profilingStats['keluarga'] ?? 0 }}
+                                ],
+                                backgroundColor: [
+                                    '#3b82f6', // blue
+                                    '#8b5cf6', // purple
+                                    '#10b981', // emerald
+                                    '#f59e0b'  // amber
+                                ],
+                                borderWidth: 3,
+                                borderColor: '#ffffff',
+                                hoverOffset: 6
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: {
+                                    display: false
+                                },
+                                tooltip: {
+                                    callbacks: {
+                                        label: function (context) {
+                                            const label = context.label || '';
+                                            const val = context.raw || 0;
+                                            const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+                                            return ` ${label}: ${val} (${pct}%)`;
+                                        }
+                                    }
+                                }
+                            },
+                            cutout: '72%'
+                        }
+                    });
+                });
+            </script>
+        @endif
+
+        <!-- ========================================== -->
+        <!-- STAFF ERROR REPORT SUBMISSION MODAL        -->
+        <!-- ========================================== -->
+        <div x-show="errorModalOpen" x-cloak
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs transition"
+            x-transition:enter="ease-out duration-200"
+            x-transition:enter-start="opacity-0"
+            x-transition:enter-end="opacity-100"
+            x-transition:leave="ease-in duration-150"
+            x-transition:leave-start="opacity-100"
+            x-transition:leave-end="opacity-0">
+
+            <div class="relative w-full max-w-md bg-white rounded-2xl shadow-soft-xl border border-slate-200 overflow-hidden"
+                @click.away="errorModalOpen = false"
+                x-transition:enter="ease-out duration-200"
+                x-transition:enter-start="opacity-0 scale-95"
+                x-transition:enter-end="opacity-100 scale-100"
+                x-transition:leave="ease-in duration-150"
+                x-transition:leave-start="opacity-100 scale-100"
+                x-transition:leave-end="opacity-0 scale-95">
+
+                <!-- Header -->
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-slate-800">{{ __('Report Misinputted Session') }}</h3>
+                            <p class="text-[11px] text-slate-500">{{ __('Admin will review and resolve this record') }}</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="errorModalOpen = false"
+                        class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <!-- Form -->
+                <form method="POST" action="/error-reports" class="p-5 space-y-4">
+                    @csrf
+                    <input type="hidden" name="visitor_log_id" :value="errorLogId">
+
+                    <!-- Session Metadata Card -->
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 font-medium">{{ __('Log ID:') }}</span>
+                            <span class="font-bold text-slate-900" x-text="'#' + errorLogId"></span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 font-medium">{{ __('Table Number:') }}</span>
+                            <span class="font-bold text-slate-900" x-text="errorTable"></span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 font-medium">{{ __('Pax:') }}</span>
+                            <span class="font-bold text-rose-600" x-text="errorPax + ' Pax'"></span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 font-medium">{{ __('Customer:') }}</span>
+                            <span class="font-semibold text-slate-800" x-text="errorCustomer"></span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-slate-500 font-medium">{{ __('Started At:') }}</span>
+                            <span class="text-slate-600 tabular-nums" x-text="errorStarted"></span>
+                        </div>
+                    </div>
+
+                    <!-- Safety Notice -->
+                    <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
+                        <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span>{{ __('Note: Reports can only be submitted for records created within the last 7 days.') }}</span>
+                    </div>
+
+                    <!-- Reason Input -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">
+                            {{ __('Reason / Note') }} <span class="text-slate-400 font-normal">({{ __('Optional') }})</span>
+                        </label>
+                        <textarea name="reason" rows="3" x-model="errorReason"
+                            placeholder="{{ __('E.g. Guest canceled after seating, or wrong checkout misclick...') }}"
+                            class="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 resize-none"></textarea>
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" @click="errorModalOpen = false"
+                            class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                            {{ __('Cancel') }}
+                        </button>
+                        <button type="submit"
+                            class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 transition shadow-2xs cursor-pointer">
+                            {{ __('Submit Error Report') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
 
     </main>
 </x-app-layout>

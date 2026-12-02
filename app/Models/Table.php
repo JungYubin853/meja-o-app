@@ -11,6 +11,7 @@ class Table extends Model
         'floor_id',
         'table_number',
         'status',
+        'customer_profile',
         'capacity',
         'initial_pax',
         'additional_pax',

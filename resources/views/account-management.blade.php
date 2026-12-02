@@ -133,6 +133,22 @@
                     compactView: true,
                     compactOutlet: true,
                     showColumnModal: false,
+                    switchOutletModalOpen: false,
+                    switchOutletUserId: null,
+                    switchOutletUserName: '',
+                    switchOutletCurrentOutletName: '',
+                    switchOutletCurrentOutletId: null,
+                    switchOutletSelectedOutletId: '',
+                    switchOutletActionUrl: '',
+                    openSwitchOutlet(id, name, outletName, outletId) {
+                        this.switchOutletUserId = id;
+                        this.switchOutletUserName = name;
+                        this.switchOutletCurrentOutletName = outletName || '{{ __('No Outlet') }}';
+                        this.switchOutletCurrentOutletId = outletId;
+                        this.switchOutletSelectedOutletId = outletId ? String(outletId) : '';
+                        this.switchOutletActionUrl = '/users/' + id + '/switch-outlet';
+                        this.switchOutletModalOpen = true;
+                    },
                     init() {
                         if (this.currentPage > this.totalPages) this.currentPage = Math.max(1, this.totalPages);
                         this.$watch('currentPage', val => localStorage.setItem('meja_account_page', val));
@@ -568,11 +584,32 @@
                                                                     </button>
                                                                 </form>
                                                             @else
-                                                                <!-- Approved Actions: Manage Permissions, Revoke, Delete -->
+                                                                <!-- Approved Actions: Manage Permissions, Switch Outlet, Revoke, Delete -->
                                                                 <a href="/role-permission?email={{ urlencode($u->email) }}" title="{{ __('Manage Permissions') }}"
                                                                    class="flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-800 transition shrink-0">
                                                                     <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
                                                                 </a>
+
+                                                                @php
+                                                                    $canSwitchOutlet = false;
+                                                                    if (Auth::user()->isSuperAdmin()) {
+                                                                        $canSwitchOutlet = ($u->id !== Auth::id() && !$u->isSuperAdmin());
+                                                                    } elseif (Auth::user()->isAdmin()) {
+                                                                        $canSwitchOutlet = ($u->role === 'staff' && $u->outlet_id === Auth::user()->outlet_id && $u->id !== Auth::id());
+                                                                    }
+                                                                @endphp
+
+                                                                @if ($canSwitchOutlet)
+                                                                    <!-- Switch Outlet Button -->
+                                                                    <button type="button"
+                                                                        @click="openSwitchOutlet({{ $u->id }}, '{{ addslashes($u->name) }}', '{{ addslashes($u->outlet ? $u->outlet->name : __('Unassigned')) }}', {{ $u->outlet_id ?? 'null' }})"
+                                                                        class="flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-slate-500 hover:text-indigo-600 transition shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                                                                        title="{{ __('Switch Outlet') }}">
+                                                                        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                                                        </svg>
+                                                                    </button>
+                                                                @endif
 
                                                                 <!-- Revoke Button -->
                                                                 <button type="button"
@@ -717,6 +754,77 @@
                                         class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition shadow-soft-xs active:scale-95">
                                         {{ __('Save') }}
                                     </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Switch Outlet Modal -->
+                    <template x-teleport="body">
+                        <div x-show="switchOutletModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs" x-cloak>
+                            <div @click.away="switchOutletModalOpen = false"
+                                x-show="switchOutletModalOpen"
+                                x-transition:enter="transition ease-out duration-200"
+                                x-transition:enter-start="opacity-0 scale-95"
+                                x-transition:enter-end="opacity-100 scale-100"
+                                x-transition:leave="transition ease-in duration-150"
+                                x-transition:leave-start="opacity-100 scale-100"
+                                x-transition:leave-end="opacity-0 scale-95"
+                                class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-100">
+                                
+                                <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                            </svg>
+                                        </div>
+                                        <div>
+                                            <h3 class="text-sm font-bold text-slate-900">{{ __('Switch Outlet') }}</h3>
+                                            <p class="text-xs text-slate-500 mt-0.5">{{ __('Assign user to another outlet.') }}</p>
+                                        </div>
+                                    </div>
+                                    <button type="button" @click="switchOutletModalOpen = false" class="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </div>
+
+                                <div class="space-y-3">
+                                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5 text-xs">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-500 font-medium">{{ __('User:') }}</span>
+                                            <span class="font-bold text-slate-900" x-text="switchOutletUserName"></span>
+                                        </div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-slate-500 font-medium">{{ __('Current Outlet:') }}</span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-[11px] bg-white border border-slate-200 text-slate-700" x-text="switchOutletCurrentOutletName"></span>
+                                        </div>
+                                    </div>
+
+                                    <form :action="switchOutletActionUrl" method="POST" class="space-y-4">
+                                        @csrf
+                                        <div>
+                                            <label class="block text-xs font-bold text-slate-700 mb-1.5">{{ __('Select New Outlet') }}</label>
+                                            <select name="outlet_id" x-model="switchOutletSelectedOutletId" required
+                                                class="w-full text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-slate-900 shadow-soft-xs cursor-pointer">
+                                                <option value="" disabled>{{ __('Choose an outlet...') }}</option>
+                                                @foreach ($outlets as $outlet)
+                                                    <option value="{{ $outlet->id }}">{{ $outlet->name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+
+                                        <div class="flex gap-2 justify-end pt-2 border-t border-slate-100">
+                                            <button type="button" @click="switchOutletModalOpen = false"
+                                                class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                                                {{ __('Cancel') }}
+                                            </button>
+                                            <button type="submit"
+                                                class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-soft-xs active:scale-95 cursor-pointer">
+                                                {{ __('Switch Outlet') }}
+                                            </button>
+                                        </div>
+                                    </form>
                                 </div>
                             </div>
                         </div>

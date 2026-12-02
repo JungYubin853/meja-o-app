@@ -107,12 +107,16 @@
             additionalPax: 0,
             paxUpdatedSuccess: false,
             paxSuccessMsg: '',
+            selectedCustomerProfile: 'Pekerja',
+            currentCustomerProfile: '',
+            profileSuccessMsg: '',
             bookmarkedTables: [],
             now: Date.now(),
             liveTables: {!! json_encode(
                 $tables->keyBy('id')->map(
                     fn($t) => [
                         'status' => $t->status,
+                        'customer_profile' => $t->customer_profile ?? null,
                         'pax' => $t->pax,
                         'initial_pax' => $t->initial_pax ?? $t->pax,
                         'additional_pax' => $t->additional_pax ?? 0,
@@ -265,6 +269,7 @@
                                 this.liveTables[item.id].pax = item.pax;
                                 if (item.initial_pax !== undefined) this.liveTables[item.id].initial_pax = item.initial_pax;
                                 if (item.additional_pax !== undefined) this.liveTables[item.id].additional_pax = item.additional_pax;
+                                if (item.customer_profile !== undefined) this.liveTables[item.id].customer_profile = item.customer_profile;
                                 if (item.table_number !== undefined) {
                                     this.liveTables[item.id].table_number = item
                                         .table_number;
@@ -275,6 +280,7 @@
                             } else {
                                 this.liveTables[item.id] = {
                                     status: item.status,
+                                    customer_profile: item.customer_profile || null,
                                     pax: item.pax,
                                     initial_pax: item.initial_pax ?? item.pax,
                                     additional_pax: item.additional_pax ?? 0,
@@ -286,6 +292,17 @@
 
                             if (this.selectedTableId === item.id) {
                                 this.tableStatus = item.status;
+                                if (item.customer_profile !== undefined) {
+                                    this.currentCustomerProfile = item.customer_profile || '';
+                                }
+                                if (item.status === 'occupied') {
+                                    let p = parseInt(item.pax);
+                                    if (!isNaN(p)) this.occupiedPax = p;
+                                    let initP = parseInt(item.initial_pax ?? item.pax);
+                                    if (!isNaN(initP)) this.initialPax = initP;
+                                    let addP = parseInt(item.additional_pax);
+                                    if (!isNaN(addP)) this.additionalPax = addP;
+                                }
                             }
                         });
                     })
@@ -891,7 +908,8 @@
                 if (isNaN(add) || add < 0) add = 0;
                 this.additionalPax = add;
 
-                let initial = parseInt(this.liveTables[this.selectedTableId]?.initial_pax || this.initialPax || 1);
+                let initial = parseInt(this.liveTables[this.selectedTableId]?.initial_pax || this.liveTables[this.selectedTableId]?.pax || this.initialPax || 1);
+                this.initialPax = initial;
                 let newTotal = initial + add;
 
                 this.occupiedPax = newTotal;
@@ -917,6 +935,75 @@
                         'Accept': 'application/json'
                     },
                     body: 'additional_pax=' + encodeURIComponent(add)
+                }).then(res => {
+                    if (res && (res.status === 401 || res.status === 419)) {
+                        alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                        window.location.reload();
+                        return;
+                    }
+                    this.fetchLiveStatus();
+                });
+            },
+
+            confirmAndSeatTable(profile) {
+                let pNum = parseInt(this.paxCount) || 0;
+                if (pNum < 1 || pNum > parseInt(this.tableCapacity || 999)) {
+                    return;
+                }
+                let selectedProf = profile || this.selectedCustomerProfile || 'Pekerja';
+
+                if (!this.liveTables[this.selectedTableId]) this.liveTables[this.selectedTableId] = {};
+                this.liveTables[this.selectedTableId].status = 'occupied';
+                this.liveTables[this.selectedTableId].pax = pNum;
+                this.liveTables[this.selectedTableId].initial_pax = pNum;
+                this.liveTables[this.selectedTableId].additional_pax = 0;
+                this.liveTables[this.selectedTableId].customer_profile = selectedProf;
+                this.liveTables[this.selectedTableId].seated_time = new Date().toISOString();
+
+                this.tableStatus = 'occupied';
+                this.occupiedPax = pNum;
+                this.initialPax = pNum;
+                this.additionalPax = 0;
+                this.currentCustomerProfile = selectedProf;
+                this.modalOpen = false;
+
+                fetch('/tables/' + this.selectedTableId + '/seat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                    },
+                    body: 'pax=' + encodeURIComponent(pNum) + '&customer_profile=' + encodeURIComponent(selectedProf)
+                }).then(res => {
+                    if (res && (res.status === 401 || res.status === 419)) {
+                        alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
+                        window.location.reload();
+                        return;
+                    }
+                    this.fetchLiveStatus();
+                });
+            },
+
+            saveTableProfile(profile) {
+                let newProf = profile || this.selectedCustomerProfile;
+                if (!newProf) return;
+
+                if (this.liveTables[this.selectedTableId]) {
+                    this.liveTables[this.selectedTableId].customer_profile = newProf;
+                }
+                this.currentCustomerProfile = newProf;
+                this.selectedCustomerProfile = newProf;
+                this.profileSuccessMsg = '{{ __('Customer profile updated!') }}';
+                setTimeout(() => { this.profileSuccessMsg = ''; }, 2500);
+
+                fetch('/tables/' + this.selectedTableId + '/update-profile', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                    },
+                    body: JSON.stringify({ customer_profile: newProf })
                 }).then(res => {
                     if (res && (res.status === 401 || res.status === 419)) {
                         alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
@@ -1361,11 +1448,14 @@
                                         tableStatus = liveTables[{{ $table->id }}]?.status ?? '{{ $table->status }}';
                                         paxCount = '';
                                         paxError = '';
-                                        occupiedPax = parseInt(liveTables[{{ $table->id }}]?.pax || {{ $table->pax ?? 1 }}) || 1;
-                                        initialPax = parseInt(liveTables[{{ $table->id }}]?.initial_pax || {{ $table->initial_pax ?? ($table->pax ?? 1) }}) || 1;
-                                        additionalPax = parseInt(liveTables[{{ $table->id }}]?.additional_pax || {{ $table->additional_pax ?? 0 }}) || 0;
+                                        occupiedPax = parseInt(liveTables[{{ $table->id }}]?.pax ?? {{ $table->pax ?? 1 }}) || 1;
+                                        initialPax = parseInt(liveTables[{{ $table->id }}]?.initial_pax ?? liveTables[{{ $table->id }}]?.pax ?? {{ $table->initial_pax ?? ($table->pax ?? 1) }}) || 1;
+                                        additionalPax = parseInt(liveTables[{{ $table->id }}]?.additional_pax ?? {{ $table->additional_pax ?? 0 }}) || 0;
                                         paxUpdatedSuccess = false;
                                         paxSuccessMsg = '';
+                                        selectedCustomerProfile = liveTables[{{ $table->id }}]?.customer_profile || 'Pekerja';
+                                        currentCustomerProfile = liveTables[{{ $table->id }}]?.customer_profile || '';
+                                        profileSuccessMsg = '';
                                         activeModalTab = '{{ Auth::user()->hasPermission('dash_guest_seating') ? 'seating' : (Auth::user()->hasPermission('dash_waitlist') ? 'waitlist' : 'settings') }}';
                                         modalOpen = true;
                                      "
@@ -1455,6 +1545,14 @@
                             {{ __('Guest Seating') }}
                         </button>
                     @endif
+                    @if (Auth::user()->hasPermission('dash_profiling'))
+                        <button type="button" @click="activeModalTab = 'profiling'"
+                            :class="activeModalTab === 'profiling' ? 'bg-white text-slate-900 shadow-soft-xs font-bold' :
+                                'text-slate-600 font-medium hover:text-slate-900'"
+                            class="flex-1 text-[11px] font-bold py-2 rounded-lg transition text-center truncate px-1">
+                            {{ __('Profiling') }}
+                        </button>
+                    @endif
                     @if (Auth::user()->hasPermission('dash_waitlist'))
                         <button type="button" @click="activeModalTab = 'waitlist'"
                             :class="activeModalTab === 'waitlist' ? 'bg-white text-slate-900 shadow-soft-xs font-bold' :
@@ -1478,8 +1576,7 @@
                 <div x-show="activeModalTab === 'seating'" class="space-y-4">
 
                     <template x-if="tableStatus === 'available'">
-                        <form :action="'/tables/' + selectedTableId + '/seat'" method="POST"
-                            @submit.prevent="
+                        <form @submit.prevent="
                             if (!paxCount || parseInt(paxCount) < 1) {
                                 paxError = '{{ __('Please enter valid number of guests') }}';
                                 return;
@@ -1488,29 +1585,12 @@
                                 paxError = '{{ __('Exceeds max capacity') }} (' + tableCapacity + ' {{ __('Pax') }})';
                                 return;
                             }
-                            // Instantly update local state so there is zero lag
-                            liveTables[selectedTableId].status = 'occupied';
-                            liveTables[selectedTableId].pax = paxCount;
-                            liveTables[selectedTableId].seated_time = new Date().toISOString();
-                            tableStatus = 'occupied';
-                            modalOpen = false;
-
-                            // Submit in background
-                            fetch('/tables/' + selectedTableId + '/seat', {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/x-www-form-urlencoded',
-                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                                },
-                                body: 'pax=' + encodeURIComponent(paxCount)
-                            }).then(res => {
-                                if (res && (res.status === 401 || res.status === 419)) {
-                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
-                                    window.location.reload();
-                                    return;
-                                }
-                                fetchLiveStatus();
-                            });
+                            paxError = '';
+                            @if (Auth::user()->hasPermission('dash_profiling'))
+                                activeModalTab = 'profiling';
+                            @else
+                                confirmAndSeatTable(selectedCustomerProfile);
+                            @endif
                         ">
                             @csrf
 
@@ -1573,8 +1653,9 @@
                                 </div>
 
                                 <button type="submit"
-                                    class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-3.5 rounded-xl transition shadow-sm active:scale-98">
-                                    {{ __('Confirm') }}
+                                    class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-3.5 rounded-xl transition shadow-sm active:scale-98 flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <span>{{ __('Next') }}</span>
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                                 </button>
                             </div>
                         </form>
@@ -1633,31 +1714,7 @@
                             <!-- Action Buttons side-by-side to prevent misclicks -->
                             <div class="grid grid-cols-2 gap-2 pt-0.5">
                                 <!-- Cancellation Button (Void Table without record) -->
-                                <form :action="'/tables/' + selectedTableId + '/cancel'" method="POST" class="m-0 p-0"
-                                    @submit.prevent="
-                                    // Instantly switch local state back to green available
-                                    liveTables[selectedTableId].status = 'available';
-                                    liveTables[selectedTableId].pax = null;
-                                    liveTables[selectedTableId].seated_time = null;
-                                    tableStatus = 'available';
-                                    modalOpen = false;
-
-                                    // Submit cancellation in background
-                                    fetch('/tables/' + selectedTableId + '/cancel', {
-                                        method: 'POST',
-                                        headers: {
-                                            'Content-Type': 'application/x-www-form-urlencoded',
-                                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                                        }
-                                    }).then(res => {
-                                if (res && (res.status === 401 || res.status === 419)) {
-                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
-                                    window.location.reload();
-                                    return;
-                                }
-                                fetchLiveStatus();
-                            });
-                                ">
+                                <form :action="'/tables/' + selectedTableId + '/cancel'" method="POST" class="m-0 p-0">
                                     @csrf
                                     <button type="submit"
                                         class="w-full h-11 bg-white hover:bg-rose-50 text-rose-700 hover:text-rose-800 text-xs font-bold px-2 rounded-xl transition border border-rose-200 shadow-soft-2xs active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
@@ -1669,31 +1726,7 @@
                                 </form>
 
                                 <!-- Complete Session Button -->
-                                <form :action="'/tables/' + selectedTableId + '/finish'" method="POST" class="m-0 p-0"
-                                    @submit.prevent="
-                                    // Instantly switch local state
-                                    liveTables[selectedTableId].status = 'available';
-                                    liveTables[selectedTableId].pax = null;
-                                    liveTables[selectedTableId].seated_time = null;
-                                    tableStatus = 'available';
-                                    modalOpen = false;
-
-                                    // Submit in background
-                                    fetch('/tables/' + selectedTableId + '/finish', {
-                                        method: 'POST',
-                                        headers: {
-                                            'Content-Type': 'application/x-www-form-urlencoded',
-                                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                                        }
-                                    }).then(res => {
-                                if (res && (res.status === 401 || res.status === 419)) {
-                                    alert('Sesi login telah berakhir. Halaman akan dimuat ulang.');
-                                    window.location.reload();
-                                    return;
-                                }
-                                fetchLiveStatus();
-                            });
-                                ">
+                                <form :action="'/tables/' + selectedTableId + '/finish'" method="POST" class="m-0 p-0">
                                     @csrf
                                     <button type="submit"
                                         class="w-full h-11 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2 rounded-xl transition shadow-soft-xs active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
@@ -1703,6 +1736,142 @@
                                         <span class="truncate">{{ __('Checkout') }}</span>
                                     </button>
                                 </form>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+                @endif
+
+                @if (Auth::user()->hasPermission('dash_profiling'))
+                <!-- TAB: PROFILING -->
+                <div x-show="activeModalTab === 'profiling'" class="space-y-4">
+                    <!-- Case 1: Table is Available (Completing seating flow right after Keypad) -->
+                    <template x-if="tableStatus === 'available'">
+                        <div class="space-y-3.5">
+                            <!-- Header Summary Card -->
+                            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 flex items-center justify-between">
+                                <div>
+                                    <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ __('Customer Group') }}</span>
+                                    <h4 class="text-xs font-bold text-slate-900 mt-0.5">
+                                        {{ __('Table') }} <span x-text="tableNumber || '—'"></span> ·
+                                        <span :class="(parseInt(paxCount) > 0 && parseInt(paxCount) <= parseInt(tableCapacity || 999)) ? 'text-slate-900' : 'text-rose-500'"
+                                            class="font-extrabold"
+                                            x-text="parseInt(paxCount) > 0 ? parseInt(paxCount) : 0"></span>
+                                        {{ __('Guests') }}
+                                    </h4>
+                                </div>
+                                <button type="button" @click="activeModalTab = 'seating'"
+                                    class="inline-flex items-center text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition shadow-2xs cursor-pointer">
+                                    <span>{{ __('Edit Pax') }}</span>
+                                </button>
+                            </div>
+
+                            <div class="text-center space-y-0.5">
+                                <h4 class="text-sm font-extrabold text-slate-900">{{ __('Select Customer Category') }}</h4>
+                                <p class="text-[11px] text-slate-500 font-medium">{{ __('Choose category for target market analytics') }}</p>
+                            </div>
+
+                            <!-- 4 Categories Grid (Clean & Minimal) -->
+                            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                                <!-- 1. Pekerja -->
+                                <button type="button" @click="selectedCustomerProfile = 'Pekerja'"
+                                    :class="selectedCustomerProfile === 'Pekerja' ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
+                                    class="p-3.5 rounded-xl border text-left transition-all duration-150 flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <div class="text-xs font-bold text-slate-900 leading-tight">{{ __('Pekerja') }}</div>
+                                    <div class="text-[10px] text-slate-500 font-medium">{{ __('Business / Professional') }}</div>
+                                </button>
+
+                                <!-- 2. Mahasiswa -->
+                                <button type="button" @click="selectedCustomerProfile = 'Mahasiswa'"
+                                    :class="selectedCustomerProfile === 'Mahasiswa' ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
+                                    class="p-3.5 rounded-xl border text-left transition-all duration-150 flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <div class="text-xs font-bold text-slate-900 leading-tight">{{ __('Mahasiswa') }}</div>
+                                    <div class="text-[10px] text-slate-500 font-medium">{{ __('University Student') }}</div>
+                                </button>
+
+                                <!-- 3. Siswa -->
+                                <button type="button" @click="selectedCustomerProfile = 'Siswa'"
+                                    :class="selectedCustomerProfile === 'Siswa' ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
+                                    class="p-3.5 rounded-xl border text-left transition-all duration-150 flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <div class="text-xs font-bold text-slate-900 leading-tight">{{ __('Siswa') }}</div>
+                                    <div class="text-[10px] text-slate-500 font-medium">{{ __('School / Student') }}</div>
+                                </button>
+
+                                <!-- 4. Keluarga -->
+                                <button type="button" @click="selectedCustomerProfile = 'Keluarga'"
+                                    :class="selectedCustomerProfile === 'Keluarga' ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'"
+                                    class="p-3.5 rounded-xl border text-left transition-all duration-150 flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <div class="text-xs font-bold text-slate-900 leading-tight">{{ __('Keluarga') }}</div>
+                                    <div class="text-[10px] text-slate-500 font-medium">{{ __('Family') }}</div>
+                                </button>
+                            </div>
+
+                            <!-- Confirm Button (Disabled when pax is 0 or exceeds table capacity) -->
+                            <button type="button"
+                                @click="confirmAndSeatTable(selectedCustomerProfile)"
+                                :disabled="!(parseInt(paxCount) > 0) || parseInt(paxCount) > parseInt(tableCapacity || 999)"
+                                :class="(parseInt(paxCount) > 0 && parseInt(paxCount) <= parseInt(tableCapacity || 999))
+                                    ? 'bg-slate-900 hover:bg-slate-800 text-white shadow-md cursor-pointer active:scale-98'
+                                    : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'"
+                                class="w-full font-bold text-xs py-3.5 px-4 rounded-xl transition flex items-center justify-center mt-2">
+                                <span>{{ __('Confirm') }}</span>
+                            </button>
+                        </div>
+                    </template>
+
+                    <!-- Case 2: Table is already Occupied (Can view and update profile) -->
+                    <template x-if="tableStatus === 'occupied'">
+                        <div class="space-y-3.5">
+                            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 flex items-center justify-between">
+                                <div>
+                                    <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ __('Current Profile') }}</span>
+                                    <div class="flex items-center gap-1.5 mt-0.5">
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-900 text-white" x-text="currentCustomerProfile || '{{ __('Uncategorized') }}'"></span>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ __('Dining Duration') }}</span>
+                                    <span class="text-xs font-bold text-rose-600 tabular-nums" x-text="getTableElapsedTime(selectedTableId, '')"></span>
+                                </div>
+                            </div>
+
+                            <template x-if="profileSuccessMsg">
+                                <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-xl text-xs font-semibold text-center">
+                                    <span x-text="profileSuccessMsg"></span>
+                                </div>
+                            </template>
+
+                            <div class="text-center space-y-0.5">
+                                <h4 class="text-xs font-bold text-slate-800">{{ __('Change Profile Category') }}</h4>
+                                <p class="text-[11px] text-slate-500 font-medium">{{ __('Update category for this ongoing dining session') }}</p>
+                            </div>
+
+                            <!-- 4 Categories Grid -->
+                            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                                <button type="button" @click="saveTableProfile('Pekerja')"
+                                    :class="currentCustomerProfile === 'Pekerja' ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:bg-slate-50'"
+                                    class="p-3.5 rounded-xl border text-left transition-all flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <span class="text-xs font-bold text-slate-900">{{ __('Pekerja') }}</span>
+                                    <span class="text-[10px] text-slate-500 font-medium">{{ __('Business / Professional') }}</span>
+                                </button>
+                                <button type="button" @click="saveTableProfile('Mahasiswa')"
+                                    :class="currentCustomerProfile === 'Mahasiswa' ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:bg-slate-50'"
+                                    class="p-3.5 rounded-xl border text-left transition-all flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <span class="text-xs font-bold text-slate-900">{{ __('Mahasiswa') }}</span>
+                                    <span class="text-[10px] text-slate-500 font-medium">{{ __('University Student') }}</span>
+                                </button>
+                                <button type="button" @click="saveTableProfile('Siswa')"
+                                    :class="currentCustomerProfile === 'Siswa' ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:bg-slate-50'"
+                                    class="p-3.5 rounded-xl border text-left transition-all flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <span class="text-xs font-bold text-slate-900">{{ __('Siswa') }}</span>
+                                    <span class="text-[10px] text-slate-500 font-medium">{{ __('School / Student') }}</span>
+                                </button>
+                                <button type="button" @click="saveTableProfile('Keluarga')"
+                                    :class="currentCustomerProfile === 'Keluarga' ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/20 shadow-soft-xs' : 'bg-white border-slate-200 hover:bg-slate-50'"
+                                    class="p-3.5 rounded-xl border text-left transition-all flex flex-col justify-center gap-0.5 cursor-pointer active:scale-98">
+                                    <span class="text-xs font-bold text-slate-900">{{ __('Keluarga') }}</span>
+                                    <span class="text-[10px] text-slate-500 font-medium">{{ __('Family') }}</span>
+                                </button>
                             </div>
                         </div>
                     </template>

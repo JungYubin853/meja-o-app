@@ -57,6 +57,11 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    public function isStaff()
+    {
+        return $this->role === 'staff' || (!$this->isAdmin() && !$this->isSuperAdmin());
+    }
+
     public function isPending()
     {
         return $this->status === 'pending';
@@ -109,6 +114,7 @@ class User extends Authenticatable
             'dash_floor_dropdown' => true,
             'dash_floor_canvas' => true,
             'dash_guest_seating' => true,
+            'dash_profiling' => true,
             'dash_waitlist' => true,
             'dash_edit_table' => $this->isAdmin(),
             'nav_waitlist' => true,
@@ -120,9 +126,15 @@ class User extends Authenticatable
             'rep_yearly' => $this->isAdmin(),
             'rep_waitlist' => true,
             'rep_habits' => $this->isAdmin(),
+            'rep_error_reports' => $this->isAdmin(),
+            'rep_profiling' => $this->isAdmin(),
             'nav_tutorial' => true,
             'tut_admin_guide' => $this->isAdmin(),
             'tut_staff_guide' => true,
+            'tut_sim_chapter1' => true,
+            'tut_sim_chapter2' => $this->isAdmin(),
+            'tut_sim_chapter3' => $this->isAdmin(),
+            'tut_sim_chapter4' => $this->isAdmin(),
             'nav_calendar' => true,
             'nav_profile' => true,
             'prof_search_bar' => $this->isAdmin(),

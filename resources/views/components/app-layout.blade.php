@@ -141,16 +141,33 @@
 
                             <!-- 3. Reports & Database Link -->
                             @if (Auth::user()->hasPermission('nav_reports'))
+                                @php
+                                    $errorReportNavCount = 0;
+                                    if (Auth::user()->isAdmin() || Auth::user()->isSuperAdmin()) {
+                                        $navErrQuery = \App\Models\ErrorReport::where('status', 'pending');
+                                        if (!Auth::user()->isSuperAdmin() && Auth::user()->outlet_id) {
+                                            $navErrQuery->where('outlet_id', Auth::user()->outlet_id);
+                                        }
+                                        $errorReportNavCount = $navErrQuery->count();
+                                    }
+                                @endphp
                                 <a href="/database"
                                     onclick="const u = localStorage.getItem('meja_last_database_url'); if(u && u.includes('/database?view=')) { window.location.href = u; return false; }"
-                                    class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold transition {{ request()->is('database*') ? 'bg-amber-50 text-amber-900 border border-amber-200/80 shadow-2xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
-                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ request()->is('database*') ? 'bg-amber-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-600' }}">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                        </svg>
+                                    class="flex items-center justify-between px-3 py-2 rounded-xl text-sm font-bold transition {{ request()->is('database*') ? 'bg-amber-50 text-amber-900 border border-amber-200/80 shadow-2xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ request()->is('database*') ? 'bg-amber-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-600' }}">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                            </svg>
+                                        </div>
+                                        <span class="truncate">{{ __('Reports & Database') }}</span>
                                     </div>
-                                    <span>{{ __('Reports & Database') }}</span>
+                                    @if ($errorReportNavCount > 0)
+                                        <span class="inline-flex items-center justify-center px-2 py-0.5 text-xs font-black leading-none text-white bg-rose-500 rounded-full shadow-2xs animate-pulse">
+                                            {{ $errorReportNavCount }}
+                                        </span>
+                                    @endif
                                 </a>
                             @endif
 
@@ -343,16 +360,33 @@
 
                             <!-- 3. Reports & Database Link -->
                             @if (Auth::user()->hasPermission('nav_reports'))
+                                @php
+                                    $errorReportNavCount = 0;
+                                    if (Auth::user()->isAdmin() || Auth::user()->isSuperAdmin()) {
+                                        $navErrQuery = \App\Models\ErrorReport::where('status', 'pending');
+                                        if (!Auth::user()->isSuperAdmin() && Auth::user()->outlet_id) {
+                                            $navErrQuery->where('outlet_id', Auth::user()->outlet_id);
+                                        }
+                                        $errorReportNavCount = $navErrQuery->count();
+                                    }
+                                @endphp
                                 <a href="/database"
                                     onclick="const u = localStorage.getItem('meja_last_database_url'); if(u && u.includes('/database?view=')) { window.location.href = u; return false; }"
-                                    class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-bold transition {{ request()->is('database*') ? 'bg-amber-50 text-amber-900 border border-amber-200/80 shadow-2xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
-                                    <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ request()->is('database*') ? 'bg-amber-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-600' }}">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                        </svg>
+                                    class="flex items-center justify-between px-3 py-2 rounded-xl text-sm font-bold transition {{ request()->is('database*') ? 'bg-amber-50 text-amber-900 border border-amber-200/80 shadow-2xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 {{ request()->is('database*') ? 'bg-amber-500 text-white shadow-2xs' : 'bg-slate-100 text-slate-600' }}">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                            </svg>
+                                        </div>
+                                        <span class="truncate">{{ __('Reports & Database') }}</span>
                                     </div>
-                                    <span>{{ __('Reports & Database') }}</span>
+                                    @if ($errorReportNavCount > 0)
+                                        <span class="inline-flex items-center justify-center px-2 py-0.5 text-xs font-black leading-none text-white bg-rose-500 rounded-full shadow-2xs animate-pulse">
+                                            {{ $errorReportNavCount }}
+                                        </span>
+                                    @endif
                                 </a>
                             @endif
 
