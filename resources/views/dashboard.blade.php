@@ -105,6 +105,7 @@
             initialPax: 0,
             occupiedPax: 1,
             additionalPax: 0,
+            isEditingAdditionalPax: false,
             paxUpdatedSuccess: false,
             paxSuccessMsg: '',
             selectedCustomerProfile: 'Pekerja',
@@ -296,12 +297,16 @@
                                     this.currentCustomerProfile = item.customer_profile || '';
                                 }
                                 if (item.status === 'occupied') {
-                                    let p = parseInt(item.pax);
-                                    if (!isNaN(p)) this.occupiedPax = p;
-                                    let initP = parseInt(item.initial_pax ?? item.pax);
-                                    if (!isNaN(initP)) this.initialPax = initP;
-                                    let addP = parseInt(item.additional_pax);
-                                    if (!isNaN(addP)) this.additionalPax = addP;
+                                    if (!this.isEditingAdditionalPax) {
+                                        let p = parseInt(item.pax);
+                                        if (!isNaN(p)) this.occupiedPax = p;
+                                        let initP = parseInt(item.initial_pax ?? item.pax);
+                                        if (!isNaN(initP)) this.initialPax = initP;
+                                        let addP = parseInt(item.additional_pax);
+                                        if (!isNaN(addP)) this.additionalPax = addP;
+                                    }
+                                } else {
+                                    this.isEditingAdditionalPax = false;
                                 }
                             }
                         });
@@ -941,7 +946,10 @@
                         window.location.reload();
                         return;
                     }
+                    this.isEditingAdditionalPax = false;
                     this.fetchLiveStatus();
+                }).catch(() => {
+                    this.isEditingAdditionalPax = false;
                 });
             },
 
@@ -1451,6 +1459,7 @@
                                         occupiedPax = parseInt(liveTables[{{ $table->id }}]?.pax ?? {{ $table->pax ?? 1 }}) || 1;
                                         initialPax = parseInt(liveTables[{{ $table->id }}]?.initial_pax ?? liveTables[{{ $table->id }}]?.pax ?? {{ $table->initial_pax ?? ($table->pax ?? 1) }}) || 1;
                                         additionalPax = parseInt(liveTables[{{ $table->id }}]?.additional_pax ?? {{ $table->additional_pax ?? 0 }}) || 0;
+                                        isEditingAdditionalPax = false;
                                         paxUpdatedSuccess = false;
                                         paxSuccessMsg = '';
                                         selectedCustomerProfile = liveTables[{{ $table->id }}]?.customer_profile || 'Pekerja';
@@ -1688,15 +1697,17 @@
                                 </div>
 
                                 <div class="flex items-center justify-between bg-white border border-slate-200 rounded-xl p-1 shadow-soft-xs">
-                                    <button type="button" @click="if(additionalPax > 0) additionalPax--"
+                                    <button type="button" @click="if(additionalPax > 0) { additionalPax--; isEditingAdditionalPax = true; }"
                                         class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-base flex items-center justify-center active:scale-90 transition shrink-0 cursor-pointer">-</button>
 
                                     <div class="text-center flex-1 px-2">
                                         <input type="number" min="0" x-model.number="additionalPax"
+                                            @input="isEditingAdditionalPax = true"
+                                            @focus="isEditingAdditionalPax = true"
                                             class="w-full text-xl font-black border-none focus:ring-0 p-0 text-slate-900 bg-transparent text-center tabular-nums leading-tight">
                                     </div>
 
-                                    <button type="button" @click="additionalPax++"
+                                    <button type="button" @click="additionalPax++; isEditingAdditionalPax = true"
                                         class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-base flex items-center justify-center active:scale-90 transition shrink-0 cursor-pointer">+</button>
                                 </div>
 
